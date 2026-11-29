@@ -19,7 +19,7 @@ pub(crate) mod slide_settings;
 
 const VIDEO: &[&str] = &["mp4", "m4v", "mov", "webm", "ogv"];
 const AUDIO: &[&str] = &["mp3", "m4a", "aac", "wav", "ogg", "oga", "flac", "opus"];
-const BACKGROUND_EXTENSIONS: &[&str] = &["png", "jpg", "jpeg", "webp"];
+const IMAGE_EXTENSIONS: &[&str] = &["png", "jpg", "jpeg", "webp"];
 const MAX_BACKGROUND_SIZE: usize = 10 * 1024 * 1024;
 const BIBLE_SCHEMA: &str = include_str!("../bible/schema.sql");
 type CommandResult<T> = Result<T, String>;
@@ -274,7 +274,7 @@ fn collect_media(items: &[Value], files: &mut HashSet<PathBuf>) {
                     collect_media(children, files);
                 }
             }
-            Some("audio" | "video") => {
+            Some("audio" | "video" | "image") => {
                 if let Some(path) = item["path"].as_str() {
                     files.insert(PathBuf::from(path));
                 }
@@ -498,10 +498,7 @@ pub async fn pick_kiosk_background(
         .file()
         .set_parent(&window)
         .set_title(title.as_deref().unwrap_or("Choose the Kiosk background"))
-        .add_filter(
-            filter_name.as_deref().unwrap_or("Images"),
-            BACKGROUND_EXTENSIONS,
-        )
+        .add_filter(filter_name.as_deref().unwrap_or("Images"), IMAGE_EXTENSIONS)
         .blocking_pick_file()
     else {
         return Ok(None);
@@ -547,6 +544,8 @@ fn media_kind(path: &Path) -> Option<&'static str> {
         Some("video")
     } else if AUDIO.contains(&extension.as_str()) {
         Some("audio")
+    } else if IMAGE_EXTENSIONS.contains(&extension.as_str()) {
+        Some("image")
     } else {
         None
     }
@@ -617,16 +616,25 @@ pub async fn pick_media(
         Some("audio") => {
             dialog = dialog.add_filter(filter_name.as_deref().unwrap_or("Audio"), AUDIO);
         }
+        Some("image") => {
+            dialog =
+                dialog.add_filter(filter_name.as_deref().unwrap_or("Images"), IMAGE_EXTENSIONS);
+        }
         _ => {
-            let media: Vec<_> = VIDEO.iter().chain(AUDIO).copied().collect();
-            dialog = dialog.add_filter(filter_name.as_deref().unwrap_or("Audio and video"), &media);
+            let media: Vec<_> = VIDEO
+                .iter()
+                .chain(AUDIO)
+                .chain(IMAGE_EXTENSIONS)
+                .copied()
+                .collect();
+            dialog = dialog.add_filter(filter_name.as_deref().unwrap_or("All media"), &media);
         }
     }
     let Some(picked) = dialog.blocking_pick_file() else {
         return Ok(None);
     };
     let path = dunce::canonicalize(picked.into_path().map_err(message)?).map_err(message)?;
-    let item = media_file(&path).ok_or("Choose a supported video or audio file.")?;
+    let item = media_file(&path).ok_or("Choose a supported media file.")?;
     if kind
         .as_deref()
         .is_some_and(|requested| requested != item.kind)
@@ -690,7 +698,7 @@ pub async fn authorize_media(
         dunce::canonicalize(&path).map_err(|_| "The media file is missing or unavailable.")?;
     let metadata = file.metadata().map_err(message)?;
     if !metadata.is_file() || media_kind(&file).is_none() {
-        return Err("Choose a supported audio or video file.".into());
+        return Err("Choose a supported media file.".into());
     }
     if metadata.len() == 0 {
         return Err("This media file is empty.".into());
@@ -711,4 +719,23 @@ pub async fn authorize_media(
         .allow_file(&file)
         .map_err(message)?;
     window.convert_file_src(&file, None).map_err(message)
+}
+
+#[cfg(test)]
+mod media_tests {
+    use super::*;
+
+    #[test]
+    fn recognizes_images_and_restores_file_access_from_nested_playlists() {
+        for filename in ["Welcome.PNG", "Welcome.jpg", "Welcome.jpeg", "Welcome.WebP"] {
+            assert_eq!(media_kind(Path::new(filename)), Some("image"));
+        }
+        let group = serde_json::json!({
+            "kind": "playlist",
+            "children": [{ "kind": "image", "path": "Welcome.PNG" }]
+        });
+        let mut files = HashSet::new();
+        collect_media(&[group], &mut files);
+        assert!(files.contains(Path::new("Welcome.PNG")));
+    }
 }

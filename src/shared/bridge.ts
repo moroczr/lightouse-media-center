@@ -3,7 +3,7 @@ import { listen } from '@tauri-apps/api/event'
 import { addBrowserSlideBackground, loadBrowserSlideSettings, saveBrowserDefaultSlideTheme } from './browserSlideSettings'
 import {
   type AudienceCue, type AudienceTextCue, type BibleCatalog, type BibleDownloadProgress, type BiblePreferences, type BibleSettings, type Book, type Cue, type Display, type Group, type BackgroundImage, type MediaFile, type PlaybackAction, type Project,
-  type Reference, type SavedProject, type SlideKind, type SlideSettings, type Source, type Stage, type TextCue, type Theme, type Verse, emptyStage, isMedia, normalizeProject,
+  type Reference, type SavedProject, type SlideKind, type SlideSettings, type Source, type Stage, type TextCue, type Theme, type Verse, emptyStage, hasPlayback, normalizeProject,
 } from './model'
 import { formatScriptureCue, readAdjacentVerses, verseLabel } from './scripture'
 import { readLanguage, translate, type Message } from './messages'
@@ -24,7 +24,7 @@ const backgroundKey = 'nemesa-kiosk-background'
 const backgroundEvent = 'kiosk-background-updated'
 const slideSettingsEvent = 'slide-settings-updated'
 const channel = desktop ? null : new BroadcastChannel('nemesa-stage')
-const browserFiles = new Map<string, File>()
+const browserFiles = new Map<string, { file: File; media: MediaFile }>()
 const browserUrls = new Map<string, string>()
 let popup: Window | null = null
 let browserStage: Stage = { ...emptyStage, fade: !desktop && localStorage.getItem(fadeKey) === 'true' }
@@ -168,7 +168,7 @@ export async function listenStage(callback: (stage: Stage) => void) {
     }
     if (event.data?.type === 'report') {
       const { revision, playbackRevision, report } = event.data
-      if (browserStage.revision !== revision || browserStage.playbackRevision !== playbackRevision || !isMedia(browserStage.cue)) return
+      if (browserStage.revision !== revision || browserStage.playbackRevision !== playbackRevision || !hasPlayback(browserStage.cue)) return
       publishBrowserStage({
         ...browserStage,
         position: report.position,
@@ -202,7 +202,7 @@ export function present(cue: AudienceCue | null, expectedRevision?: number): Pro
     muted: browserStage.muted,
     fade: browserStage.fade,
     revision: browserStage.revision + 1,
-    playing: isMedia(cue),
+    playing: hasPlayback(cue),
   }
   publishBrowserStage(next)
   return Promise.resolve(next)
@@ -218,7 +218,7 @@ export async function setBlackout(blackout: boolean) {
 export async function controlPlayback(revision: number, action: PlaybackAction) {
   if (desktop) return invoke<Stage>('control_playback', { revision, action })
   const changesOutput = action.kind === 'volume' || action.kind === 'mute' || action.kind === 'fade'
-  if (!changesOutput && (browserStage.revision !== revision || !isMedia(browserStage.cue))) return browserStage
+  if (!changesOutput && (browserStage.revision !== revision || !hasPlayback(browserStage.cue))) return browserStage
   if ((action.kind === 'seek' || action.kind === 'skip') && browserStage.duration <= 0) return browserStage
   const next = { ...browserStage }
   let position: number | undefined
@@ -368,28 +368,33 @@ export const slideSettings = {
   },
 }
 
-const video = /\.(mp4|m4v|mov|webm|ogv)$/i
-const audio = /\.(mp3|m4a|aac|wav|ogg|oga|flac|opus)$/i
-const videoExtensions = '.mp4,.m4v,.mov,.webm,.ogv'
-const audioExtensions = '.mp3,.m4a,.aac,.wav,.ogg,.oga,.flac,.opus'
+const extensions = {
+  video: ['.mp4', '.m4v', '.mov', '.webm', '.ogv'],
+  audio: ['.mp3', '.m4a', '.aac', '.wav', '.ogg', '.oga', '.flac', '.opus'],
+  image: ['.png', '.jpg', '.jpeg', '.webp'],
+} satisfies Record<MediaFile['kind'], string[]>
+const mediaKinds = Object.keys(extensions) as MediaFile['kind'][]
 
 function registerFile(file: File, scope: string): MediaFile | null {
-  const kind = video.test(file.name) ? 'video' : audio.test(file.name) ? 'audio' : null
+  const extension = file.name.slice(file.name.lastIndexOf('.')).toLowerCase()
+  const kind = mediaKinds.find(kind => extensions[kind].includes(extension))
   if (!kind) return null
   const path = `${scope}/${file.webkitRelativePath || file.name}`
-  browserFiles.set(path, file)
-  return { name: file.name, kind, path }
+  const media = { name: file.name, kind, path }
+  browserFiles.set(path, { file, media })
+  return media
 }
 
-export async function pickMedia(kind?: 'audio' | 'video') {
+export async function pickMedia(kind?: MediaFile['kind']) {
   if (desktop) {
-    const filter = kind === 'audio' ? 'Audio' : kind === 'video' ? 'Video' : 'Audio and video'
+    const labels = { audio: 'Audio', video: 'Video', image: 'Images' } as const
+    const filter = kind ? labels[kind] : 'All media'
     return invoke<MediaFile | null>('pick_media', { kind, ...dialogLabels('Open a media file', filter) })
   }
-  const accept = kind === 'audio' ? audioExtensions : kind === 'video' ? videoExtensions : `${videoExtensions},${audioExtensions}`
+  const accept = (kind ? extensions[kind] : Object.values(extensions).flat()).join(',')
   const [file] = await fileInput(accept)
   const item = file ? registerFile(file, crypto.randomUUID()) : null
-  if (file && !item) throw new Error('Choose a supported audio or video file.')
+  if (file && (!item || (kind && item.kind !== kind))) throw new Error('Choose a supported file of the selected media type.')
   return item
 }
 
@@ -405,15 +410,14 @@ export async function pickFolder() {
 
 export async function listMedia(source: Source) {
   if (desktop) return invoke<MediaFile[]>('list_media', { path: source.path })
-  return Array.from(browserFiles.entries())
-    .filter(([path]) => path.startsWith(`${source.path}/`))
-    .map(([path, file]): MediaFile => ({ name: file.name, path, kind: video.test(file.name) ? 'video' : 'audio' }))
+  return Array.from(browserFiles.values(), entry => entry.media)
+    .filter(file => file.path.startsWith(`${source.path}/`))
     .sort((a, b) => a.name.localeCompare(b.name))
 }
 
 async function mediaUrl(path: string) {
   if (desktop) return invoke<string>('authorize_media', { path })
-  const file = browserFiles.get(path)
+  const file = browserFiles.get(path)?.file
   if (!file) throw new Error('Select the media file again in this browser session.')
   let url = browserUrls.get(path)
   if (!url) {

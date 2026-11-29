@@ -212,7 +212,7 @@ button.icon-button:disabled { opacity: .35; }
 .audience { width: 100%; height: 100%; background: #09090d; color: white; position: relative; overflow: hidden; container-type: size; }
 .audience--output { background: #000; width: 100vw; height: 100vh; height: 100dvh; }
 .kiosk--fullscreen { cursor: none; }
-.audience video { height: 100%; width: 100%; display: block; object-fit: contain; }
+.audience video, .audience-image { height: 100%; width: 100%; display: block; object-fit: contain; }
 .audience audio { display: none; }
 .audience-background {
   position: absolute; inset: 0; width: 100%; height: 100%; display: block; object-fit: fill; background: #000;

@@ -48,10 +48,13 @@ enum Content {
     Audio {
         url: String,
     },
+    Image {
+        url: String,
+    },
 }
 
 impl Cue {
-    fn is_media(&self) -> bool {
+    fn has_playback(&self) -> bool {
         matches!(self.content, Content::Video { .. } | Content::Audio { .. })
     }
 }
@@ -425,7 +428,7 @@ pub fn present(
         }
         *stage = Stage {
             revision: stage.revision + 1,
-            playing: cue.as_ref().is_some_and(Cue::is_media),
+            playing: cue.as_ref().is_some_and(Cue::has_playback),
             cue,
             blackout: stage.blackout,
             volume: stage.volume,
@@ -476,7 +479,9 @@ pub fn control_playback(
                 stage.fade = enabled;
                 return Ok(true);
             }
-            _ if stage.revision != revision || !stage.cue.as_ref().is_some_and(Cue::is_media) => {
+            _ if stage.revision != revision
+                || !stage.cue.as_ref().is_some_and(Cue::has_playback) =>
+            {
                 return Ok(false);
             }
             PlaybackAction::Seek { .. } | PlaybackAction::Skip { .. } if stage.duration <= 0.0 => {
@@ -525,7 +530,7 @@ pub fn report_playback(
     presentation.update(&app, |stage| {
         if stage.revision != revision
             || stage.playback_revision != playback_revision
-            || !stage.cue.as_ref().is_some_and(Cue::is_media)
+            || !stage.cue.as_ref().is_some_and(Cue::has_playback)
         {
             return Ok(false);
         }

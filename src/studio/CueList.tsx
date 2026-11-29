@@ -1,7 +1,7 @@
 import { useEffect, useRef, type ReactNode } from 'react'
 import {
   ArrowDown, ArrowUp, BookOpen, ChevronDown, ChevronRight, Clapperboard,
-  Ellipsis, Folder, ListMusic, Music2, Pencil, Plus, Trash2, Type,
+  Ellipsis, Folder, Image, ListMusic, Music2, Pencil, Plus, Trash2, Type,
 } from 'lucide-react'
 import { useLanguage } from '../shared/i18n'
 import { flatten, kindNames, textSlideCues, type Cue, type Group, type Item, type ItemKind } from '../shared/model'
@@ -13,6 +13,7 @@ export const itemIcons = {
   playlist: Folder,
   video: Clapperboard,
   audio: Music2,
+  image: Image,
 }
 
 export function ItemIcon({ kind, size = 16 }: { kind: ItemKind; size?: number }) {

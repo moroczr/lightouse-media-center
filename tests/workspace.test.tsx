@@ -255,7 +255,7 @@ it('browses saved media libraries in Add cue and adds the selected file to the p
   expect(add.disabled).toBe(true)
   await act(async () => entries()[1].click())
   expect(names()).toEqual([])
-  expect(panel.textContent).toContain('No audio or video files in this folder.')
+  expect(panel.textContent).toContain('No supported media files in this folder.')
   await act(async () => panel.querySelector<HTMLButtonElement>('nav button')!.click())
   expect(names()).toEqual(['Audio', 'Video'])
 

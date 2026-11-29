@@ -5,7 +5,7 @@ import { useLanguage } from '../shared/i18n'
 import { translateError } from '../shared/messages'
 import { Audience } from '../shared/Audience'
 import { adjacentVerses } from '../shared/bridge'
-import { clockTime, isMedia, type AudienceCue, type PlaybackAction, type Reference, type Stage } from '../shared/model'
+import { clockTime, hasPlayback, type AudienceCue, type PlaybackAction, type Reference, type Stage } from '../shared/model'
 import type { PassageVerse } from '../shared/scripture'
 import type { CueDropTarget } from './useCueDrag'
 
@@ -186,7 +186,6 @@ function KioskVolume({ stage, onAction }: {
 export function Preview(props: PreviewProps) {
   const { t } = useLanguage()
   const { stage } = props
-  const media = isMedia(stage.cue)
   const audience = stage.cue ?? (props.background ? null : props.standby)
   const { textNavigation } = props
 
@@ -209,7 +208,7 @@ export function Preview(props: PreviewProps) {
       </section>
       <KioskVolume stage={stage} onAction={props.onPlayback} />
       <div className="live-transport">
-        {media && <MediaPlayback key={stage.revision} stage={stage} onAction={props.onPlayback} />}
+        {hasPlayback(stage.cue) && <MediaPlayback key={stage.revision} stage={stage} onAction={props.onPlayback} />}
         {stage.cue?.kind === 'scripture' && (
           <VerseNavigation reference={stage.cue.reference} busy={props.busy} onSelect={props.onNavigateVerse} />
         )}

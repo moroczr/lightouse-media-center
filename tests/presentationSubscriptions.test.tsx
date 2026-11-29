@@ -76,6 +76,32 @@ it.each(['resolves', 'rejects'])('keeps the live stage in both windows when a la
   expect(container.querySelector('.problem')).toBeNull()
 })
 
+it('previews an opened image and sends it to both live screens as a still cue', async () => {
+  const url = 'blob:http://localhost/welcome'
+  vi.stubGlobal('URL', class extends URL { static createObjectURL = () => url })
+  await render(<><Studio /><Kiosk /></>)
+  await act(async () => container.querySelector<HTMLButtonElement>('#workspace-tab-media')!.click())
+  const panel = container.querySelector('#workspace-panel-media')!
+  const button = (text: string) => Array.from(panel.querySelectorAll('button')).find(el => el.textContent?.trim() === text)!
+  await act(async () => button('Images').click())
+  await act(async () => button('Open file').click())
+  const input = document.querySelector<HTMLInputElement>('input[type="file"]')!
+  expect(input.accept.split(',')).toEqual(expect.arrayContaining(['.png', '.jpg', '.jpeg', '.webp']))
+  Object.defineProperty(input, 'files', { value: [new File(['image'], 'Welcome.JPG', { type: 'image/jpeg' })] })
+  await act(async () => input.dispatchEvent(new Event('change')))
+  expect(container.querySelector('.preview-panel--next img[alt="Welcome"]')?.getAttribute('src')).toBe(url)
+  const send = panel.querySelector<HTMLButtonElement>('.result-send')!
+  await act(async () => send.click())
+  for (const screen of ['.preview-panel--live', '.audience--output']) {
+    expect(container.querySelector(`${screen} img[alt="Welcome"]`)?.getAttribute('src')).toBe(url)
+  }
+  expect((await bridge.getStage()).playing).toBe(false)
+  expect(container.querySelector('.media-playback')).toBeNull()
+  await act(async () => { await bridge.setBlackout(true) })
+  expect(container.querySelector('.audience--output .slide-blackout')).toBeTruthy()
+  await act(async () => { await bridge.setBlackout(false) })
+})
+
 it('shows a rejected initial load in Studio and recovers in both windows on the next event', async () => {
   vi.spyOn(bridge, 'getStage').mockRejectedValue(new Error('Stage unavailable'))
   await render(<><Studio /><Kiosk /></>)

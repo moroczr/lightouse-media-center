@@ -99,7 +99,7 @@ export interface Source {
 }
 
 export interface MediaFile {
-  kind: 'video' | 'audio'
+  kind: 'video' | 'audio' | 'image'
   name: string
   path: string
 }
@@ -127,7 +127,7 @@ export interface LibraryTextSlide {
 
 export type TextCue = ItemBase & { kind: 'text'; text: string; caption?: string }
 export type ScriptureCue = ItemBase & { kind: 'scripture'; reference: Reference; theme: Theme }
-type MediaCue = ItemBase & { kind: 'video' | 'audio'; path: string }
+type MediaCue = ItemBase & { kind: MediaFile['kind']; path: string }
 
 export type Cue = TextCue | ScriptureCue | MediaCue
 export type Group = ItemBase & { kind: 'playlist'; children: Item[] }
@@ -159,7 +159,7 @@ export interface Display {
 export type AudienceTextCue = TextCue & { theme: Theme }
 export type AudienceScriptureCue = ScriptureCue & { text: string; caption: string }
 
-export type AudienceCue = AudienceTextCue | AudienceScriptureCue | (ItemBase & { kind: 'video' | 'audio'; url: string })
+export type AudienceCue = AudienceTextCue | AudienceScriptureCue | (ItemBase & { kind: MediaFile['kind']; url: string })
 
 export type PlaybackAction =
   | { kind: 'play' | 'pause' | 'stop' }
@@ -204,6 +204,7 @@ export const kindNames = {
   scripture: 'Scripture',
   video: 'Video',
   audio: 'Audio',
+  image: 'Image',
   playlist: 'Nested playlist',
 } as const satisfies Record<ItemKind, string>
 
@@ -325,8 +326,8 @@ export function mediaCue(file: MediaFile): MediaCue {
   return { id: crypto.randomUUID(), kind: file.kind, title: file.name.replace(/\.[^.]+$/, ''), path: file.path }
 }
 
-export function isMedia(cue: AudienceCue | null): cue is Extract<AudienceCue, { url: string }> {
-  return !!cue && 'url' in cue
+export function hasPlayback(cue: AudienceCue | null) {
+  return cue?.kind === 'audio' || cue?.kind === 'video'
 }
 
 export function clockTime(seconds: number): string {

@@ -1,9 +1,9 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { Monitor, Video } from 'lucide-react'
+import { ImageOff, Monitor, Video } from 'lucide-react'
 import { useLanguage } from './i18n'
 import { reportPlayback } from './bridge'
 import { useSlideThemes } from './SlideThemes'
-import { isBuiltInTheme, isMedia, type AudienceCue, type Stage } from './model'
+import { isBuiltInTheme, type AudienceCue, type Stage } from './model'
 
 function SlideText({ cue }: { cue: Extract<AudienceCue, { text: string }> }) {
   const { settings } = useSlideThemes()
@@ -232,7 +232,12 @@ export function Audience({ cue, stage, background, output = false }: AudiencePro
       {!cue && !blackout && (backgroundImage || (!output && (
         <div className="slide-empty"><Monitor size={24} /><span>{t('No cue selected')}</span></div>
       )))}
-      {cue && !isMedia(cue) && <SlideText cue={cue} />}
+      {cue && 'text' in cue && <SlideText cue={cue} />}
+      {cue?.kind === 'image' && (
+        previewError
+          ? !output && <div className="slide-empty"><ImageOff size={24} /><span>{t('Preview unavailable')}</span></div>
+          : <img className="audience-image" src={cue.url} alt={cue.title} onError={() => setPreviewError(true)} />
+      )}
       {cue?.kind === 'video' && (
         <>
           <video {...mediaProps} src={cue.url} muted={!output} playsInline />

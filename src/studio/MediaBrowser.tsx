@@ -18,6 +18,7 @@ const filters: { value: MediaFilter; label: Message }[] = [
   { value: 'all', label: 'All media' },
   { value: 'video', label: 'Movies' },
   { value: 'audio', label: 'Audio' },
+  { value: 'image', label: 'Images' },
 ]
 
 const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' })
@@ -219,7 +220,7 @@ export function MediaBrowser({ sources, filter, onFilterChange, view, onViewChan
           <p className="media-empty" role="status">{loading ? t('Scanning media folders…')
             : atRoot && !sources.length ? t(onAddFolder ? 'Add a folder to browse your media, or open a file.' : 'No media sources added.')
             : query.trim() || filter !== 'all' ? t('No media matches your search or filter.')
-            : t(source ? 'No audio or video files in this folder.' : 'No media found in your source folders.')}</p>
+            : t(source ? 'No supported media files in this folder.' : 'No media found in your source folders.')}</p>
         )}
       </div>
 
