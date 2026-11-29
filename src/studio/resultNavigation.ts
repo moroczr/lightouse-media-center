@@ -8,7 +8,7 @@ export function navigateResultList(
   event: KeyboardEvent<HTMLElement>, list: HTMLUListElement | null, selectedIndex: number, grid: boolean,
   onBoundary?: (direction: -1 | 1) => void,
 ) {
-  if (!list?.childElementCount || event.ctrlKey) return
+  if (!list?.childElementCount || event.ctrlKey || event.metaKey) return
   const { key, target } = event
   const inResults = target instanceof Node && list.contains(target)
   const vertical = key === 'ArrowUp' || key === 'ArrowDown'

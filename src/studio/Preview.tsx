@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Ban, ChevronLeft, ChevronRight, Pause, Play, RotateCcw, RotateCw, Square, Volume2, VolumeX } from 'lucide-react'
+import { COMMAND_KEY } from '../shared/commandKey'
 import { useLanguage } from '../shared/i18n'
 import { translateError } from '../shared/messages'
 import { Audience } from '../shared/Audience'
@@ -196,7 +197,7 @@ export function Preview(props: PreviewProps) {
           <h2 id="live-heading" className="preview-label">{t('Live')}</h2>
           <Audience key={stage.revision} cue={audience} background={props.background} stage={props.kiosk ? stage : { ...stage, playing: false }} />
           <button type="button" className="button preview-blackout" aria-label={t('Blackout')} aria-pressed={stage.blackout}
-            onClick={props.onBlackout} aria-keyshortcuts="Control+Shift+B" title={t('Toggle blackout (Ctrl+Shift+B)')}><Ban size={16} aria-hidden="true" /><span>{t('Blackout')}</span></button>
+            onClick={props.onBlackout} aria-keyshortcuts={`${COMMAND_KEY.aria}+Shift+B`} title={t('Toggle blackout ({shortcut})', { shortcut: `${COMMAND_KEY.label}+Shift+B` })}><Ban size={16} aria-hidden="true" /><span>{t('Blackout')}</span></button>
         </CueDropScreen>
       </section>
       <section className="preview-panel preview-panel--next" aria-labelledby="next-heading">

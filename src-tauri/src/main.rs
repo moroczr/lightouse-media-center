@@ -7,10 +7,29 @@ use library::Library;
 use presentation::Presentation;
 use tauri::Manager;
 
+#[cfg(target_os = "macos")]
+fn release_media_shortcut() {
+    use objc2::{sel, MainThreadMarker};
+    use objc2_app_kit::NSApplication;
+    use objc2_foundation::NSString;
+
+    // Leave Window > Minimize available, but let Studio handle Command+M.
+    let main_thread = MainThreadMarker::new().expect("setup runs on the main thread");
+    if let Some(menu) = NSApplication::sharedApplication(main_thread).windowsMenu() {
+        for item in menu.itemArray().iter() {
+            if item.action() == Some(sel!(performMiniaturize:)) {
+                item.setKeyEquivalent(&NSString::from_str(""));
+            }
+        }
+    }
+}
+
 fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
+            #[cfg(target_os = "macos")]
+            release_media_shortcut();
             let directory = app.path().app_data_dir()?;
             let bibles = app.path().home_dir()?.join(".verse-database");
             let library = Library::open(&directory, bibles)?;

@@ -17,6 +17,8 @@ To package the app on the current platform, run `npm run tauri build`. On macOS,
 
 ## Present
 
+On macOS, use **Command (⌘)** for each **Ctrl** shortcut below.
+
 1. At the top of the left pane, select an audience display and click **Launch Kiosk**. With one display, Kiosk opens in a movable, resizable window. With multiple displays, it opens full-screen on the selected display.
 2. Choose a playlist and click a cue in **Cue List** to see it in **Preview**. **Previous** and **Next** beside the tabs move the queued selection without changing the current audience output.
 3. Click **Go live** to take the queued cue live and queue the next item. Nested playlists play in order, depth first. Groups can be expanded or collapsed independently of that order.

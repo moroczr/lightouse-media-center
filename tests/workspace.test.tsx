@@ -9,6 +9,10 @@ import type { Project } from '../src/shared/model'
 import { SlideThemesProvider } from '../src/shared/SlideThemes'
 import Studio from '../src/studio/Studio'
 
+vi.hoisted(() => {
+  Object.defineProperty(navigator, 'platform', { configurable: true, value: 'MacIntel' })
+})
+
 const saved: Project = {
   version: 1, displayId: null, slideLibraries: [], textLibrary: [],
   playlists: [{ id: 'service', kind: 'playlist', title: 'Saved service', children: [] }],
@@ -111,7 +115,7 @@ it('keeps editor controls, shortcuts and autosave inactive until the saved works
   expect(container.querySelector('[role="status"]')?.textContent).toBe('Loading workspace…')
   expect(container.querySelector('button, input, select, textarea')).toBeNull()
   await act(async () => {
-    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'm', ctrlKey: true }))
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'm', metaKey: true }))
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }))
   })
   expect(container.querySelector('dialog, [role="tablist"]')).toBeNull()
@@ -229,9 +233,9 @@ it.each([
   await act(async () => tabs[1].click())
   expectSelected(1)
   if (opener === 'Add cue') {
-    expect(await press(tabs[1], 't', { ctrlKey: true })).toBe(true)
+    expect(await press(tabs[1], 't', { metaKey: true })).toBe(true)
     expectSelected(2)
-    expect(await press(tabs[2], 'b', { ctrlKey: true })).toBe(true)
+    expect(await press(tabs[2], 'b', { metaKey: true })).toBe(true)
     expectSelected(1)
   }
 })
@@ -323,11 +327,13 @@ it('confirms changes to saved playlists and retains the draft after a failed sav
 
 it('focuses the Media search field from the Studio shortcut and preserves it across tab changes', async () => {
   await openStudio()
-  const mediaTab = container.querySelector<HTMLButtonElement>('[role="tab"][aria-keyshortcuts="Control+M"]')!
+  const mediaTab = container.querySelector<HTMLButtonElement>('[role="tab"][aria-keyshortcuts="Meta+M"]')!
   const panel = document.getElementById(mediaTab.getAttribute('aria-controls')!)!
   const search = panel.querySelector<HTMLInputElement>('input[type="search"]')!
 
-  expect(await press(window, 'm', { ctrlKey: true })).toBe(true)
+  expect(await press(window, 'm', { ctrlKey: true })).toBe(false)
+  expect(await press(window, 'm', { ctrlKey: true, metaKey: true })).toBe(false)
+  expect(await press(window, 'm', { metaKey: true })).toBe(true)
   await new Promise<void>(resolve => window.requestAnimationFrame(() => resolve()))
   expect(panel.hidden).toBe(false)
   expect(document.activeElement).toBe(search)
@@ -448,7 +454,7 @@ it.each(['List view', 'Mosaic view'])('opens slide sets and presents the chosen 
   expect(live()).toBe('Final verse')
   expect(await press(document.activeElement!, ' ')).toBe(false)
   expect(live()).toBe('Final verse')
-  expect(await press(document.activeElement!, 'Enter', { ctrlKey: true })).toBe(true)
+  expect(await press(document.activeElement!, 'Enter', { metaKey: true })).toBe(true)
   expect(live()).toBe('First verse')
   expect((await bridge.getStage()).cue).toMatchObject({ kind: 'text', text: 'First verse' })
 
@@ -464,7 +470,7 @@ it.each(['List view', 'Mosaic view'])('opens slide sets and presents the chosen 
   expect(live()).toBe('Second verse')
 })
 
-it.each(['Ctrl+Enter', 'Go live'])('opens the passage after presenting a Bible text match with %s', async action => {
+it.each(['Command+Enter', 'Go live'])('opens the passage after presenting a Bible text match with %s', async action => {
   vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} })
   Object.defineProperty(document, 'fonts', { configurable: true, value: { ready: Promise.resolve() } })
   await bridge.present(null)
@@ -497,8 +503,8 @@ it.each(['Ctrl+Enter', 'Go live'])('opens the passage after presenting a Bible t
   expect(container.querySelector('.preview-panel--next .slide-text')?.textContent).toBe('Last match')
   expect((await bridge.getStage()).cue).toBeNull()
 
-  const activate = () => action === 'Ctrl+Enter'
-    ? press(rows()[1], 'Enter', { ctrlKey: true })
+  const activate = () => action === 'Command+Enter'
+    ? press(rows()[1], 'Enter', { metaKey: true })
     : act(async () => button('Go live').click())
   vi.spyOn(bridge, 'present').mockRejectedValueOnce(new Error('Could not send'))
   await activate()

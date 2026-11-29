@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, type KeyboardEvent, type PointerEvent, type ReactNode, type Ref } from 'react'
 import { ChevronRight } from 'lucide-react'
+import { COMMAND_KEY } from '../shared/commandKey'
 import { useLanguage } from '../shared/i18n'
 import type { ItemKind } from '../shared/model'
 import { SendToKioskButton } from './Editors'
@@ -74,7 +75,7 @@ export function useResultBrowser(options: BrowserOptions) {
   }
 
   function onKeyDown(event: KeyboardEvent<HTMLElement>) {
-    if (event.defaultPrevented || event.nativeEvent.isComposing || event.altKey || event.metaKey || event.shiftKey) return
+    if (event.defaultPrevented || event.nativeEvent.isComposing || event.altKey || event[COMMAND_KEY.other] || event.shiftKey) return
     const target = event.target
     if (!(target instanceof HTMLElement)) return
     const inList = listRef.current?.contains(target)
@@ -82,8 +83,8 @@ export function useResultBrowser(options: BrowserOptions) {
     const inSearch = target instanceof HTMLInputElement && ['text', 'search'].includes(target.type)
     if (event.key === 'Enter') {
       const item = items[selectedIndex]
-      if (!event.ctrlKey && !onRow && !inSearch) return
-      const action = event.ctrlKey ? item?.live : item?.pick
+      if (!event[COMMAND_KEY.pressed] && !onRow && !inSearch) return
+      const action = event[COMMAND_KEY.pressed] ? item?.live : item?.pick
       if (!action) return
       event.preventDefault()
       if (!disabled && !event.repeat) action()
@@ -135,7 +136,7 @@ export function ResultBrowser({ browser, variant = 'catalog', className = '', la
             <button type="button" data-result-button="" data-selected={selected ? '' : undefined} className={layout.button + (startDrag ? ' cue-draggable' : '')}
               title={item.title} tabIndex={index === Math.max(0, selectedIndex) ? 0 : -1}
               ref={selected ? selectedRef : undefined} aria-pressed={item.open ? undefined : selected}
-              aria-keyshortcuts={live && !disabled ? 'Control+Enter' : undefined}
+              aria-keyshortcuts={live && !disabled ? `${COMMAND_KEY.aria}+Enter` : undefined}
               onPointerDown={startDrag}
               onClick={event => {
                 // Extra clicks in the same sequence may land on a new row after opening a folder.

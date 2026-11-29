@@ -3,6 +3,7 @@ import {
   BookOpen, ChevronDown, ChevronLeft, ChevronRight, CircleAlert, Image as ImageIcon, LibraryBig, ListMusic, ListPlus,
   Monitor, MonitorOff, PanelLeftClose, PanelLeftOpen, Pencil, Play, Plus, RadioTower, Save, Settings, Trash2, Type, X,
 } from 'lucide-react'
+import { COMMAND_KEY } from '../shared/commandKey'
 import { useLanguage } from '../shared/i18n'
 import { translateError } from '../shared/messages'
 import { useKioskBackground, useStage } from '../shared/presentationSubscriptions'
@@ -61,9 +62,9 @@ const libraryActions = {
 
 const workspaceTabs = defineTabs('workspace', [
   { id: 'cues', label: 'Cue List', icon: ListMusic },
-  { id: 'media', label: 'Media', icon: LibraryBig, keyShortcut: `Control+${libraryActions.media.shortcut}` },
-  { id: 'scripture', label: 'Bible lookup', icon: BookOpen, keyShortcut: `Control+${libraryActions.scripture.shortcut}` },
-  { id: 'text', label: 'Slides', icon: Type, keyShortcut: `Control+${libraryActions.text.shortcut}` },
+  { id: 'media', label: 'Media', icon: LibraryBig, keyShortcut: `${COMMAND_KEY.aria}+${libraryActions.media.shortcut}` },
+  { id: 'scripture', label: 'Bible lookup', icon: BookOpen, keyShortcut: `${COMMAND_KEY.aria}+${libraryActions.scripture.shortcut}` },
+  { id: 'text', label: 'Slides', icon: Type, keyShortcut: `${COMMAND_KEY.aria}+${libraryActions.text.shortcut}` },
 ])
 
 const libraryItems = Object.values(libraryActions)
@@ -501,9 +502,9 @@ function StudioWorkspace({ saved }: { saved: Project | null }) {
 
   useEffect(() => {
     function shortcuts(event: KeyboardEvent) {
-      if (event.altKey || event.metaKey || event.repeat || event.isComposing || event.defaultPrevented) return
+      if (event.altKey || event[COMMAND_KEY.other] || event.repeat || event.isComposing || event.defaultPrevented) return
       const target = event.target
-      if (event.ctrlKey) {
+      if (event[COMMAND_KEY.pressed]) {
         const shortcut = `${event.shiftKey ? 'Shift+' : ''}${event.key.toUpperCase()}`
         if (shortcut === 'Shift+B') {
           event.preventDefault()

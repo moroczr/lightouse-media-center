@@ -169,7 +169,7 @@ const hungarian = {
   'Preview': 'Előnézet',
   'No cue selected': 'Nincs kiválasztott műsorelem',
   'Cue controls': 'Műsorelemek vezérlése',
-  'Toggle blackout (Ctrl+Shift+B)': 'Elsötétítés be- vagy kikapcsolása (Ctrl+Shift+B)',
+  'Toggle blackout ({shortcut})': 'Elsötétítés be- vagy kikapcsolása ({shortcut})',
   'Cue previous item (↑)': 'Előző műsorelem előkészítése (↑)',
   'Previous': 'Előző',
   'Cue next item (↓)': 'Következő műsorelem előkészítése (↓)',

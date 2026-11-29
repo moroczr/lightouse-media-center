@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ComponentPropsWithoutRef, type ReactNode } from 'react'
 import { ArrowDown, ArrowLeft, ArrowUp, Folder, Plus, RadioTower, Trash2, X } from 'lucide-react'
+import { COMMAND_KEY } from '../shared/commandKey'
 import { useLanguage } from '../shared/i18n'
 import { translateError } from '../shared/messages'
 import { kindNames, textCueTitle, type TextEntry, type TextSlide } from '../shared/model'
@@ -71,7 +72,7 @@ export function SendToKioskButton({ name, disabled, onClick }: {
   const label = t('Send {name} to Kiosk', { name })
   return (
     <button type="button" className="icon-button result-send" disabled={disabled}
-      title={label} aria-label={label} aria-keyshortcuts="Control+Enter" onClick={onClick}>
+      title={label} aria-label={label} aria-keyshortcuts={`${COMMAND_KEY.aria}+Enter`} onClick={onClick}>
       <RadioTower size={15} aria-hidden="true" />
     </button>
   )
