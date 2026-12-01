@@ -15,6 +15,12 @@ To package the app on the current platform, run `npm run tauri build`. On macOS,
 
 `npm run dev` offers a browser preview for frontend development. It opens Kiosk as a popup. Browser media selections are available for the current session. Use the desktop app for full-screen monitor placement and persistent media sources.
 
+## Build checks and releases
+
+Pushes to `main` and pull requests build the desktop app and run the frontend and Rust tests on Windows and macOS. Windows also installs the generated setup executable and exercises Studio and Kiosk.
+
+To publish a release, push a tag matching the version in `src-tauri/tauri.conf.json` (for example, `v0.1.0` for version `0.1.0`). Once the tagged commit passes the same checks, GitHub Releases publishes the Windows x64 installer and a zipped macOS app for Intel and Apple silicon.
+
 ## Present
 
 On macOS, use **Command (⌘)** for each **Ctrl** shortcut below.
@@ -32,6 +38,8 @@ Use the sidebar toggle at the top left to collapse or expand the playlists. Kios
 
 In **Slides**, choose **New library**, double-click it, and choose **New text slide**. The caption names the slide. If you leave it blank, the first text entry supplies the caption and its first line supplies the name. Switch between **List view** and **Mosaic view** to browse saved slides. Each library has rename and delete buttons. Double-click a saved slide name to open its individual slides. Click an individual slide to preview it in **Preview**, or double-click it to send it to **Live**. The edit and delete buttons apply to the whole set. Deleting a library also deletes its saved slides and sublibraries. The **Previous slide** and **Next slide** buttons beneath the previews navigate a set sent directly. To create a one-off cue, open **Add cue** in **Cue List** and select **One-off text slide**.
 
+To import a presentation, open a library in **Slides** and choose **Import text file**. Select a UTF-8 `.txt` file, edit the presentation name if desired, review the slides, and click **Import**. The name defaults to the filename without `.txt`. Put `//` at the end of a line or on a line by itself to start the next slide. A single `/` is always literal, even on its own line. Inside a line, `//` is literal too. Blank lines within a slide are preserved. Empty slides are skipped.
+
 Choose a background for all text slides from the **Background** dropdown in **Slides**. It shows thumbnails for built-in themes and imported images. Open **Settings → Slides** to add PNG, JPEG, or WebP backgrounds and set the default theme for new Bible verse cues.
 
 In the **Media** tab, choose **Add folder** to add a source. Double-click a source to browse it. Use the remove button beside the open folder’s name to stop using it as a source. Each source shows only supported audio, video, and image files from that folder and its subfolders. Switch between list and tile views, filter by **Movies**, **Audio**, or **Images**, and use the icon beside a file to send it to Kiosk. Use **Open file** for a file outside your sources. Select a PNG, JPEG, or WebP image to preview it. Choose **Go live** to show the whole image on the audience screen, or add it to a playlist with **Add cue**. The app keeps references to the original files. For cross-platform playback, start with H.264/AAC video in MP4 and MP3 or WAV audio. Additional codecs depend on the system WebView.
@@ -41,3 +49,9 @@ Change the interface language under **Settings → General → Language**. Choos
 Playlists and Bible settings are saved locally. In **Bible lookup**, choose a translation and type a reference such as `1 Pet 2:24`. Book, chapter, and verse suggestions narrow as you type. A single match fills in automatically. Use Backspace to remove a segment. The results highlight the searched verse and fill the panel with nearby verses. Click a verse or use the up and down arrows to choose which one to cue. The list scrolls as the selection moves past the visible verses. In the search field, type `/` to start a fresh verse-text search or `@` to start a fresh reference lookup. Both shortcuts clear the field and keep it focused. Search ranks exact phrases first and can find partial words and common typos.
 
 Open **Settings → Bible → Available translations** to choose which translations appear in **Bible lookup** and set the default. Under **Download translations**, use the download icon beside a translation in the [GitHub catalog](https://github.com/moroczr/verse-database) to make it available offline. Downloaded translations have a remove icon that deletes the local copy. Saved cues keep their translation IDs. Bible lookup and translation downloads require the desktop app.
+
+## Transfer a workspace
+
+In **Settings → Workspace**, choose **Export**, expand the content tree, and check the playlists, media folders or files, slide libraries, presentations or individual slides, and Bible translations to include. Select **Export selected** to save a single ZIP-based **.lhworkspace** file. Selecting a playlist includes its media and any installed translations it uses. Media paths in the archive are relative to named folders. Folders with the same name receive numbered suffixes.
+
+On the receiving computer, choose **Import**, open the **.lhworkspace** file, and check the content to restore. **Choose folder** overrides the default **Imported Media** folder in Lighthouse’s application data for this import. **Import selected** restores files in subfolders, updates playlist references, and replaces matching items. Bible translations go into the shared Bible library and are available offline.

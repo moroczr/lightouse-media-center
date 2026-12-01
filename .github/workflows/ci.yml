@@ -1,0 +1,101 @@
+name: Build and test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+  workflow_call:
+    inputs:
+      release:
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  desktop:
+    name: ${{ matrix.platform }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: Windows
+            runner: windows-2025
+            asset: src-tauri/target/release/bundle/nsis/*-setup.exe
+          - platform: macOS
+            runner: macos-15
+            asset: Lighthouse-Media-Center-macOS-universal.zip
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Check release tag against the app version
+        if: inputs.release
+        shell: bash
+        run: |
+          version=$(node -p "require('./src-tauri/tauri.conf.json').version")
+          if [[ "$GITHUB_REF_NAME" != "v$version" ]]; then
+            echo "::error::Expected tag v$version for the configured app version"
+            exit 1
+          fi
+      - run: rustup update stable
+      - run: rustup default stable
+      - run: npm ci
+      - run: npm test
+
+      - name: Build Windows installer
+        if: runner.os == 'Windows'
+        run: npm run tauri build -- --bundles nsis
+      - name: Build macOS app
+        if: runner.os == 'macOS' && !inputs.release
+        run: npm run tauri build -- --bundles app
+      - name: Build universal macOS app
+        if: runner.os == 'macOS' && inputs.release
+        run: |
+          rustup target add aarch64-apple-darwin x86_64-apple-darwin
+          npm run tauri build -- --target universal-apple-darwin --bundles app
+          app="src-tauri/target/universal-apple-darwin/release/bundle/macos/Lighthouse Media Center.app"
+          lipo "$app/Contents/MacOS/lighthouse-media-center" -verify_arch arm64 x86_64
+          ditto -c -k --sequesterRsrc --keepParent "$app" Lighthouse-Media-Center-macOS-universal.zip
+
+      - name: Run native Rust tests
+        run: cargo test --release --locked --manifest-path src-tauri/Cargo.toml -- --include-ignored
+      - uses: actions/setup-python@v5
+        if: runner.os == 'Windows'
+        with:
+          python-version: '3.12'
+      - name: Install desktop test dependencies
+        if: runner.os == 'Windows'
+        run: python -m pip install playwright==1.56.0 pywinauto==0.6.9 imageio-ffmpeg==0.6.0
+      - name: Install and exercise Studio and Kiosk
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $installDir = Join-Path $env:RUNNER_TEMP 'LighthouseTest'
+          $installers = @(Get-ChildItem 'src-tauri/target/release/bundle/nsis/*-setup.exe')
+          if ($installers.Count -ne 1) { throw "Expected one installer, found $($installers.Count)" }
+          $installer = Start-Process $installers[0].FullName -ArgumentList "/S /D=$installDir" -Wait -PassThru
+          if ($installer.ExitCode -ne 0) { throw "Installer exited with $($installer.ExitCode)" }
+          python tests/windows/presentation.py "$installDir/lighthouse-media-center.exe"
+      - name: Upload WebView2 trace on failure
+        if: failure() && runner.os == 'Windows'
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-presentation-trace
+          path: windows-presentation-trace.zip
+          if-no-files-found: ignore
+
+      - name: Upload release package
+        if: inputs.release
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-${{ matrix.platform }}
+          path: ${{ matrix.asset }}
+          if-no-files-found: error
+          overwrite: true

@@ -9,7 +9,7 @@ import { translateError } from '../shared/messages'
 import { useKioskBackground, useStage } from '../shared/presentationSubscriptions'
 import { useSlideThemes } from '../shared/SlideThemes'
 import {
-  closeKiosk, desktop, displays, isKioskOpen, listenKioskClosed, loadProject, openKiosk, pickFolder,
+  bible, closeKiosk, desktop, displays, isKioskOpen, listenKioskClosed, loadProject, openKiosk, pickFolder,
   controlPlayback, present, resolveCue, saveProject, setBlackout, slideSettings,
 } from '../shared/bridge'
 import {
@@ -24,6 +24,7 @@ import { Dialog, NameEditor, TextEditor } from './Editors'
 import { KioskBackgroundEditor } from './KioskBackgroundEditor'
 import { ScriptureEditor, type ScriptureLookup } from './ScriptureEditor'
 import { MediaBrowser, type MediaFilter } from './MediaBrowser'
+import { TextSlideImport } from './TextSlideImport'
 import { TextSlideLibrary, type LibrarySlideSelection } from './TextSlideLibrary'
 import { Preview } from './Preview'
 import { SettingsDialog } from './Settings'
@@ -42,6 +43,7 @@ type Editor =
   | { kind: 'switch-playlist'; destination: Group | null }
   | { kind: 'rename'; parent: string | null; existing: Item }
   | { kind: 'remove'; parent: string | null; item: Item }
+  | { kind: 'import-slides'; folder: string }
   | { kind: 'delete-library'; folder: string }
   | { kind: 'delete-saved-slide'; item: LibraryTextSlide }
 
@@ -275,7 +277,7 @@ function StudioWorkspace({ saved }: { saved: Project | null }) {
   }
 
   useEffect(() => {
-    if (project !== (saved ?? starterProject)) void writeWorkspace(project)
+    if (project !== lastWrite.current && project !== (saved ?? starterProject)) void writeWorkspace(project)
   }, [project, saved])
 
   useEffect(() => {
@@ -727,6 +729,7 @@ function StudioWorkspace({ saved }: { saved: Project | null }) {
     : editor?.kind === 'rename' ? t(editor.existing.kind === 'playlist' ? 'Rename playlist' : 'Rename cue')
     : editor?.kind === 'kiosk-background' ? t('Kiosk background')
     : editor?.kind === 'remove' ? t('Remove from workspace')
+    : editor?.kind === 'import-slides' ? t('Import text file')
     : editor?.kind === 'delete-library' ? t('Delete library')
     : editor?.kind === 'delete-saved-slide' ? t('Delete saved slide')
     : t('New one-off text slide')
@@ -915,6 +918,7 @@ function StudioWorkspace({ saved }: { saved: Project | null }) {
                       backgroundBusy: savingTextTheme || (!themeSettings && !themeError),
                       onBackgroundChange: theme => void changeTextTheme(theme),
                       onCreateLibrary: () => setTextPanel({ kind: 'new-library' }),
+                      onImport: folder => setEditor({ kind: 'import-slides', folder }),
                       onCreate: folder => setTextPanel({ kind: 'saved-slide', folder }),
                       onRenameLibrary: folder => setTextPanel({ kind: 'rename-library', folder }),
                       onDeleteLibrary: folder => setEditor({ kind: 'delete-library', folder }),
@@ -978,6 +982,26 @@ function StudioWorkspace({ saved }: { saved: Project | null }) {
       </div>}
 
       {editor?.kind === 'settings' && <SettingsDialog onClose={() => setEditor(null)}
+        snapshot={async () => {
+          if (!await saves.current) throw new Error('Could not save changes before workspace transfer.')
+          return lastWrite.current
+        }}
+        onImported={next => {
+          lastWrite.current = next
+          setProject(next)
+          setPersisted(next)
+          if (original && !dirty) {
+            const updated = next.playlists.find(p => p.id === original.id)
+            if (updated) {
+              updatePlaylist(updated)
+              setCueId(id => flatten(updated.children).some(c => c.id === id) ? id : flatten(updated.children)[0]?.id ?? null)
+            }
+          }
+          setMediaSelection(undefined)
+          setSlideSelection(undefined)
+          bible.clearSearchCache()
+          void reloadThemes()
+        }}
         onBibleChange={() => setBibleSettingsRevision(revision => revision + 1)} />}
       {editor?.kind === 'pick-cue' && (
         <CuePickerDialog tab={editor.tab} onTabChange={tab => setEditor({ ...editor, tab })}
@@ -1010,6 +1034,12 @@ function StudioWorkspace({ saved }: { saved: Project | null }) {
             }}>{t(editor.kind === 'remove-all' ? 'Remove all cues' : 'Discard changes')}</button>
           </div>
         </div>}
+        {editor.kind === 'import-slides' && <TextSlideImport folder={editor.folder} onCancel={() => setEditor(null)}
+          onSave={slide => {
+            const error = saveLibraryTextSlide(slide, editor.folder)
+            if (!error) setEditor(null)
+            return error
+          }} />}
         {editor.kind === 'one-off' && <TextEditor busy={transmitting} onSave={slide => addPickedCue(editor.parent, slide)} />}
         {editor.kind === 'playlist' && <NameEditor label={t('Playlist name')} action={t('Create playlist')} onSave={name => addPlaylist(name, editor.parent)} />}
         {editor.kind === 'rename' && <NameEditor label={t('Name')} action={t('Save changes')} initialValue={editor.existing.title} onSave={name => rename(editor.existing, editor.parent, name)} />}

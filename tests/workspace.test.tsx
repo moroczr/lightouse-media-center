@@ -611,3 +611,83 @@ it('manages individual downloads and keeps the available translations and defaul
   expect(available.querySelector('select')?.value).toBe('Two')
   expect(available.textContent).not.toContain('First translation')
 })
+
+it('previews a text file and imports its slides under an editable filename in the open library', async () => {
+  await bridge.saveProject({ ...saved, slideLibraries: ['Songs'] })
+  await openStudio()
+  await act(async () => button('Slides').click())
+  await act(async () => container.querySelector<HTMLButtonElement>('#workspace-panel-text [title="Songs"]')!.click())
+  await openDialog('Import text file')
+  const dialog = container.querySelector('dialog')!
+  const picker = dialog.querySelector<HTMLInputElement>('input[type="file"]')!
+  const name = dialog.querySelector<HTMLInputElement>('input:not([type="file"])')!
+  async function chooseFile(filename: string, content: string) {
+    const bytes = new TextEncoder().encode(content)
+    const file = new File([bytes], filename)
+    // jsdom's File lacks the browser's Blob.arrayBuffer method.
+    Object.defineProperty(file, 'arrayBuffer', { value: async () => bytes.buffer })
+    Object.defineProperty(picker, 'files', { configurable: true, value: [file] })
+    await act(async () => { picker.dispatchEvent(new Event('change', { bubbles: true })) })
+  }
+
+  await chooseFile('Empty.txt', '//\n  //\n')
+  expect(dialog.querySelector('[role="alert"]')?.textContent).toBe('The file contains no slide text.')
+  expect(button('Import').disabled).toBe(true)
+  await chooseFile('Sunday.service.TXT', '\uFEFFÖröm//  \r\n2026/11/30\r\n/\r\n\r\nhttps://example.org/\r\n//\r\n//\r\nAmen/')
+  expect(name.value).toBe('Sunday.service')
+  const texts = ['Öröm', '2026/11/30\n/\n\nhttps://example.org/', 'Amen/']
+  expect(Array.from(dialog.querySelectorAll('li > div'), item => item.textContent)).toEqual(texts)
+  await editSearch(name, ' ')
+  expect(button('Import 3 slides').disabled).toBe(true)
+  expect((await bridge.loadProject())?.textLibrary).toEqual([])
+  await editSearch(name, 'Sunday worship')
+  await act(async () => button('Import 3 slides').click())
+
+  expect(container.querySelector('dialog')).toBeNull()
+  const library = (await bridge.loadProject())!.textLibrary
+  expect(library).toHaveLength(1)
+  expect(library[0]).toMatchObject({ folder: 'Songs', slide: { title: 'Sunday worship', showCaption: false } })
+  expect(library[0].slide.entries.map(entry => entry.text)).toEqual(texts)
+  expect(container.querySelector('#workspace-panel-text [data-selected]')?.textContent).toContain('Sunday worship')
+})
+
+it('opens both workspace trees and imports only the checked slide to the chosen folder', async () => {
+  vi.spyOn(bridge, 'desktop', 'get').mockReturnValue(true)
+  vi.spyOn(bridge, 'pickFolder').mockResolvedValue({ id: 'dest', name: 'Booth', path: '/Booth' })
+  const slide = { id: 'hymn', kind: 'text', title: 'Sunday hymn', entries: [{ id: 'v1', text: 'Verse' }, { id: 'v2', text: 'Chorus' }] }
+  const preview = { token: 7, destination: '/Imported Media', warnings: [], manifest: {
+    playlists: [], sources: [], libraries: ['Songs'], slides: [{ folder: 'Songs', slide }], bibles: [],
+  } }
+  const ipc = vi.fn(async (command: string) => {
+    if (command === 'workspace_preview') return preview
+    if (command === 'workspace_import') return { ...saved, slideLibraries: ['Songs'] }
+    if (command === 'workspace_export') return true
+  })
+  vi.stubGlobal('__TAURI_INTERNALS__', { invoke: ipc })
+  await openStudio()
+  await openDialog('Settings')
+  const click = async (label: string) => act(async () => button(label).click())
+  await click('Workspace')
+  await click('Export')
+  expect(button('Export selected').disabled).toBe(true)
+  const panel = container.querySelector('#settings-panel-workspace')!
+  const check = (label: string) => Array.from(panel.querySelectorAll('label'))
+    .find(el => el.textContent === label)!.querySelector('input')!
+  await act(async () => check('Slides').click())
+  await click('Export selected')
+  expect(ipc).toHaveBeenCalledWith('workspace_export', expect.objectContaining({
+    selected: expect.arrayContaining(['slide:hymn', 'library:Songs']),
+  }), undefined)
+  await click('Import')
+  await click('Expand Slides')
+  await click('Expand Songs')
+  await click('Expand Sunday hymn')
+  await act(async () => check('Slide 2 · Chorus').click())
+  expect(check('Slides').indeterminate).toBe(true)
+  await click('Choose folder')
+  await click('Import selected')
+  expect(ipc).toHaveBeenCalledWith('workspace_import', expect.objectContaining({
+    destination: '/Booth', selected: ['entry:hymn:v2'],
+  }), undefined)
+  expect(panel.textContent).toContain('Workspace imported.')
+})

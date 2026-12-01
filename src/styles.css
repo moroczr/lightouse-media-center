@@ -487,6 +487,8 @@ button.icon-button:disabled { opacity: .35; }
 .editor input::placeholder, .editor textarea::placeholder { color: var(--soft); }
 .text-entries { display: grid; gap: 9px; margin: 0; padding: 0; list-style: none; }
 .text-entry { display: grid; gap: 6px; padding: 8px; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; }
+.slide-import-preview { max-height: 32vh; overflow: auto; }
+.slide-import-preview .text-entry > div { white-space: pre-wrap; overflow-wrap: anywhere; }
 .text-entry-header { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .text-entry-actions { display: flex; gap: 4px; }
 .text-entry-actions .icon-button { min-width: 28px; min-height: 28px; }
@@ -819,3 +821,16 @@ button.icon-button:disabled { opacity: .35; }
   .media-toolbar .search-box { flex-basis: 100%; }
   .media-footer .dialog-actions { flex: 1 0 100%; }
 }
+
+.transfer fieldset { display: grid; gap: 12px; min-width: 0; margin: 0; padding: 12px; border: 1px solid var(--border); border-radius: 8px; }
+.transfer legend { padding: 0 5px; font-weight: 750; }
+.transfer-buttons, .transfer-row { display: flex; align-items: center; gap: 6px; }
+.transfer-tree { max-height: 36vh; overflow: auto; }
+.transfer-tree, .transfer-tree ul { list-style: none; margin: 0; padding: 0; }
+.transfer-tree ul { padding-left: 20px; }
+.transfer-row { min-height: 29px; }
+.transfer .transfer-row .transfer-check { display: flex; align-items: center; gap: 7px; overflow-wrap: anywhere; }
+.transfer-disclosure, .transfer-indent { width: 24px; flex: none; }
+.transfer-disclosure { background: transparent; border: 0; color: var(--soft); }
+.transfer-destination { display: grid; gap: 4px; overflow-wrap: anywhere; }
+.transfer .button { justify-self: start; }

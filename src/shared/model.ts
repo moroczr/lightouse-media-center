@@ -99,6 +99,7 @@ export interface Source {
 }
 
 export interface MediaFile {
+  relativePath?: string
   kind: 'video' | 'audio' | 'image'
   name: string
   path: string

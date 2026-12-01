@@ -14,6 +14,8 @@ use tauri_plugin_dialog::DialogExt;
 pub(crate) mod bible_downloads;
 #[path = "bible_settings.rs"]
 pub(crate) mod bible_settings;
+#[path = "transfer/mod.rs"]
+pub(crate) mod transfer;
 #[path = "slide_settings.rs"]
 pub(crate) mod slide_settings;
 
@@ -78,6 +80,8 @@ pub struct Source {
 
 #[derive(Serialize)]
 pub struct MediaFile {
+    #[serde(rename = "relativePath", skip_serializing_if = "Option::is_none")]
+    relative_path: Option<String>,
     kind: &'static str,
     name: String,
     path: String,
@@ -258,6 +262,9 @@ impl Library {
                     .filter_map(|source| source["path"].as_str())
                     .map(PathBuf::from),
             );
+        }
+        for source in project["sources"].as_array().into_iter().flatten() {
+            paths.files.extend(transfer::retained_media(source)?.into_values().map(PathBuf::from));
         }
         if let Some(playlists) = project["playlists"].as_array() {
             collect_media(playlists, &mut paths.files);
@@ -553,6 +560,7 @@ fn media_kind(path: &Path) -> Option<&'static str> {
 
 fn media_file(path: &Path) -> Option<MediaFile> {
     Some(MediaFile {
+        relative_path: None,
         kind: media_kind(path)?,
         name: path.file_name()?.to_str()?.to_owned(),
         path: path_string(path).ok()?,
@@ -661,8 +669,25 @@ pub async fn list_media(
     if !approved {
         return Err("Add this folder as a media source first.".into());
     }
+    let mut files = scan_media_folder(&folder)?;
+    if let Some(project) = library.project()? {
+        if let Some(src) = project["sources"].as_array()
+            .and_then(|sources| sources.iter().find(|source| source["path"] == path))
+        {
+            for (relative, original) in transfer::retained_media(src)? {
+                if let Some(mut item) = media_file(Path::new(&original)) {
+                    item.relative_path = Some(relative);
+                    files.push(item);
+                }
+            }
+        }
+    }
+    Ok(files)
+}
+
+fn scan_media_folder(folder: &Path) -> CommandResult<Vec<MediaFile>> {
     let mut files = Vec::new();
-    let mut pending = vec![folder.clone()];
+    let mut pending = vec![folder.to_owned()];
     while let Some(directory) = pending.pop() {
         let entries = match fs::read_dir(&directory) {
             Ok(entries) => entries,

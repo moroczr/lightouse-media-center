@@ -34,11 +34,16 @@ fn main() {
             let bibles = app.path().home_dir()?.join(".verse-database");
             let library = Library::open(&directory, bibles)?;
             app.manage(Presentation::new(library.load_fade()?));
+            app.manage(library::transfer::Transfer::default());
             app.manage(library);
             Ok(())
         })
         .on_window_event(presentation::window_event)
         .invoke_handler(tauri::generate_handler![
+            library::transfer::close_workspace_preview,
+            library::transfer::workspace_preview,
+            library::transfer::workspace_export,
+            library::transfer::workspace_import,
             library::load_project,
             library::save_project,
             library::load_kiosk_background,

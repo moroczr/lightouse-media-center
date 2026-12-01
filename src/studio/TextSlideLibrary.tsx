@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { ChevronRight, Folder, FolderPlus, Pencil, Plus, Search, Trash2 } from 'lucide-react'
+import { ChevronRight, Folder, FolderPlus, Import, Pencil, Plus, Search, Trash2 } from 'lucide-react'
 import { Audience } from '../shared/Audience'
 import { useLanguage } from '../shared/i18n'
 import { translateError } from '../shared/messages'
@@ -34,6 +34,7 @@ type TextLibraryActions =
     kind: 'browse'
     onBackgroundChange: (theme: Theme) => void
     backgroundBusy: boolean
+    onImport: (folder: string) => void
     onCreate: (folder: string) => void
     onCreateLibrary: () => void
     onRenameLibrary: (folder: string) => void
@@ -157,9 +158,14 @@ export function TextSlideLibrary({
             }} onKeyDown={browser.onSearchKeyDown} onChange={event => setQuery(event.target.value)} />
         </label>
         {actions.kind === 'browse' && !opened && (libraries.includes(folder) ? (
-          <button type="button" className="button button-primary" onClick={() => actions.onCreate(folder)}>
-            <Plus size={16} aria-hidden="true" /> {t('New text slide')}
-          </button>
+          <>
+            <button type="button" className="button button-primary" onClick={() => actions.onCreate(folder)}>
+              <Plus size={16} aria-hidden="true" /> {t('New text slide')}
+            </button>
+            <button type="button" className="button" onClick={() => actions.onImport(folder)}>
+              <Import size={16} aria-hidden="true" />{t('Import text file')}
+            </button>
+          </>
         ) : (
           <button type="button" className="icon-button" aria-label={t('New library')} title={t('New library')}
             onClick={actions.onCreateLibrary}><FolderPlus size={16} aria-hidden="true" /></button>

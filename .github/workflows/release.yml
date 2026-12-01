@@ -1,0 +1,43 @@
+name: Publish desktop release
+
+on:
+  push:
+    tags: ['v[0-9]+.[0-9]+.[0-9]+']
+
+permissions:
+  contents: read
+
+jobs:
+  packages:
+    uses: ./.github/workflows/ci.yml
+    with:
+      release: true
+
+  publish:
+    needs: packages
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-Windows
+          path: packages/windows
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-macOS
+          path: packages/macos
+      - name: Publish both packages to GitHub Releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          assets=(packages/windows/*-setup.exe packages/macos/Lighthouse-Media-Center-macOS-universal.zip)
+          for asset in "${assets[@]}"; do test -s "$asset"; done
+          if [[ "$(gh release view "$TAG" --json isDraft --jq .isDraft 2>/dev/null)" == true ]]; then
+            gh release upload "$TAG" "${assets[@]}" --clobber
+            gh release edit "$TAG" --draft=false
+          else
+            gh release create "$TAG" "${assets[@]}" --verify-tag --generate-notes
+          fi

@@ -23,7 +23,8 @@ const projectKey = 'lighthouse-project-v1'
 const backgroundKey = 'nemesa-kiosk-background'
 const backgroundEvent = 'kiosk-background-updated'
 const slideSettingsEvent = 'slide-settings-updated'
-const channel = desktop ? null : new BroadcastChannel('nemesa-stage')
+const stageEvent = 'lighthouse-stage'
+const channel = desktop ? null : new BroadcastChannel(stageEvent)
 const browserFiles = new Map<string, { file: File; media: MediaFile }>()
 const browserUrls = new Map<string, string>()
 let popup: Window | null = null
@@ -44,6 +45,7 @@ function loadVerseSearch(translation: string) {
 }
 
 export const bible = {
+  clearSearchCache: () => verseSearches.clear(),
   search: async (translation: string, query: string) => (await loadVerseSearch(translation))(query),
   settings: async () => desktop ? invoke<BibleSettings>('load_bible_settings') : { databases: [], defaultId: null },
   saveSettings: (preferences: BiblePreferences) => invoke<BibleSettings>('save_bible_settings', { preferences }),
@@ -151,7 +153,7 @@ export async function saveKioskBackground(background: BackgroundImage | null) {
 function publishBrowserStage(next: Stage) {
   browserStage = next
   channel?.postMessage({ type: 'stage', stage: next })
-  window.dispatchEvent(new CustomEvent<Stage>('nemesa-stage', { detail: next }))
+  window.dispatchEvent(new CustomEvent<Stage>(stageEvent, { detail: next }))
 }
 
 export async function listenStage(callback: (stage: Stage) => void) {
@@ -178,11 +180,11 @@ export async function listenStage(callback: (stage: Stage) => void) {
       })
     }
   }
-  window.addEventListener('nemesa-stage', local)
+  window.addEventListener(stageEvent, local)
   channel?.addEventListener('message', remote)
   if (location.hash.startsWith('#kiosk')) channel?.postMessage({ type: 'ready' })
   return () => {
-    window.removeEventListener('nemesa-stage', local)
+    window.removeEventListener(stageEvent, local)
     channel?.removeEventListener('message', remote)
   }
 }
@@ -288,7 +290,7 @@ export async function listenKioskClosed(callback: () => void) {
 
 export async function openKiosk(displayId: string) {
   if (desktop) return invoke<void>('open_kiosk', { displayId })
-  popup = window.open('/#kiosk', 'nemesa-kiosk', 'popup,width=1000,height=580')
+  popup = window.open('/#kiosk', 'lighthouse-kiosk', 'popup,width=1000,height=580')
   if (!popup) throw new Error('Allow pop-ups to open the preview Kiosk.')
   popup.focus()
 }
@@ -398,8 +400,8 @@ export async function pickMedia(kind?: MediaFile['kind']) {
   return item
 }
 
-export async function pickFolder() {
-  if (desktop) return invoke<Source | null>('pick_folder', dialogLabels('Add a media source'))
+export async function pickFolder(title: Message = 'Add a media source') {
+  if (desktop) return invoke<Source | null>('pick_folder', dialogLabels(title))
   const files = await fileInput('', true)
   if (!files.length) return null
   const name = files[0].webkitRelativePath.split('/')[0]
