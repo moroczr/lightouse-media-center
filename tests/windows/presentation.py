@@ -15,8 +15,9 @@ import winreg
 
 import imageio_ffmpeg
 import win32api
+import win32con
 import win32gui
-from playwright.sync_api import expect, sync_playwright
+from playwright.sync_api import Error as PlaywrightError, expect, sync_playwright
 from pywinauto import Desktop
 
 
@@ -163,7 +164,12 @@ def rehearse(context, studio, pid, clip):
     button(studio, "Blackout").click()
     expect(overlay).to_have_count(0)
     with kiosk.expect_event("close"):
-        kiosk.keyboard.press("Escape")
+        try:
+            kiosk.keyboard.press("Escape")
+        except PlaywrightError:
+            # Escape closes the page on key-down, sometimes before key-up completes.
+            if not kiosk.is_closed():
+                raise
     expect(button(studio, "Launch Kiosk")).to_be_enabled()
 
 
@@ -204,8 +210,13 @@ def run(executable):
                 context.tracing.stop()
         finally:
             if app.poll() is None:
-                app.terminate()
-            app.wait(timeout=10)
+                for studio in Desktop(backend="win32").windows(process=app.pid, title="Lighthouse Media Center"):
+                    studio.post_message(win32con.WM_CLOSE)
+                try:
+                    app.wait(timeout=10)
+                except subprocess.TimeoutExpired:
+                    app.terminate()
+                    app.wait(timeout=10)
 
 
 if __name__ == "__main__":
