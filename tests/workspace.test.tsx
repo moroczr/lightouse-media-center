@@ -630,12 +630,12 @@ it('previews a text file and imports its slides under an editable filename in th
     await act(async () => { picker.dispatchEvent(new Event('change', { bubbles: true })) })
   }
 
-  await chooseFile('Empty.txt', '//\n  //\n')
+  await chooseFile('Empty.txt', '\n \t\r\n\n')
   expect(dialog.querySelector('[role="alert"]')?.textContent).toBe('The file contains no slide text.')
   expect(button('Import').disabled).toBe(true)
-  await chooseFile('Sunday.service.TXT', '\uFEFFÖröm//  \r\n2026/11/30\r\n/\r\n\r\nhttps://example.org/\r\n//\r\n//\r\nAmen/')
+  await chooseFile('Sunday.service.TXT', '\uFEFF\r\nÖröm//\r\n2026/11/30\r\n \t\r\nhttps://example.org/\r\n//\r\n\r\n\r\nAmen/\n\n')
   expect(name.value).toBe('Sunday.service')
-  const texts = ['Öröm', '2026/11/30\n/\n\nhttps://example.org/', 'Amen/']
+  const texts = ['Öröm//\n2026/11/30', 'https://example.org/\n//', 'Amen/']
   expect(Array.from(dialog.querySelectorAll('li > div'), item => item.textContent)).toEqual(texts)
   await editSearch(name, ' ')
   expect(button('Import 3 slides').disabled).toBe(true)
@@ -651,43 +651,70 @@ it('previews a text file and imports its slides under an editable filename in th
   expect(container.querySelector('#workspace-panel-text [data-selected]')?.textContent).toContain('Sunday worship')
 })
 
-it('opens both workspace trees and imports only the checked slide to the chosen folder', async () => {
+it('names the initial workspace, exports with packed media, and switches to an imported workspace', async () => {
   vi.spyOn(bridge, 'desktop', 'get').mockReturnValue(true)
-  vi.spyOn(bridge, 'pickFolder').mockResolvedValue({ id: 'dest', name: 'Booth', path: '/Booth' })
-  const slide = { id: 'hymn', kind: 'text', title: 'Sunday hymn', entries: [{ id: 'v1', text: 'Verse' }, { id: 'v2', text: 'Chorus' }] }
-  const preview = { token: 7, destination: '/Imported Media', warnings: [], manifest: {
-    playlists: [], sources: [], libraries: ['Songs'], slides: [{ folder: 'Songs', slide }], bibles: [],
-  } }
-  const ipc = vi.fn(async (command: string) => {
-    if (command === 'workspace_preview') return preview
-    if (command === 'workspace_import') return { ...saved, slideLibraries: ['Songs'] }
-    if (command === 'workspace_export') return true
+  vi.spyOn(bridge, 'loadProject').mockImplementation(async () => currentId === 2 ? {
+    ...saved, playlists: [{ id: 'imported', kind: 'playlist', title: 'Imported service', children: [] }],
+  } : saved)
+  const workspaces: { id: number; name: string }[] = []
+  let currentId: number | null = null
+  const ipc = vi.fn(async (command: string, args: { name?: string; id?: number } = {}) => {
+    switch (command) {
+      case 'list_workspaces': return { currentId, workspaces: [...workspaces] }
+      case 'create_workspace':
+        workspaces.push({ id: 1, name: args.name! })
+        currentId = 1
+        break
+      case 'workspace_preview': return { token: 7, name: 'Sunday', packedMedia: true }
+      case 'workspace_import':
+        workspaces.push({ id: 2, name: args.name! })
+        break
+      case 'workspace_export': return true
+      case 'select_workspace': currentId = args.id!
+    }
   })
   vi.stubGlobal('__TAURI_INTERNALS__', { invoke: ipc })
+
   await openStudio()
-  await openDialog('Settings')
-  const click = async (label: string) => act(async () => button(label).click())
-  await click('Workspace')
+  expect(container.textContent).toContain('Name your workspace')
+  expect(button('Create').disabled).toBe(true)
+  await editSearch(container.querySelector('input')!, 'First')
+  const click = (label: string) => act(async () => button(label).click())
+  await click('Create')
+  expect(currentId).toBe(1)
+
+  const panel = container.querySelector('aside section[aria-labelledby="workspaces-heading"]')!
+  expect(panel.nextElementSibling?.getAttribute('aria-labelledby')).toBe('playlists-heading')
+  expect(button('Switch workspace').disabled).toBe(true)
+  await openDialog('New workspace')
+  expect(panel.querySelector('dialog input')).toBeTruthy()
+  await click('Cancel')
+  await openDialog('Rename workspace')
+  expect(panel.querySelector<HTMLInputElement>('dialog input')?.value).toBe('First')
+  await click('Cancel')
+  await openDialog('Delete workspace')
+  expect(panel.querySelector('dialog')?.textContent).toContain('Delete “First” and its settings?')
+  await click('Cancel')
+  await openDialog('Export current workspace')
+  await act(async () => panel.querySelector<HTMLInputElement>('input[type=checkbox]')!.click())
   await click('Export')
-  expect(button('Export selected').disabled).toBe(true)
-  const panel = container.querySelector('#settings-panel-workspace')!
-  const check = (label: string) => Array.from(panel.querySelectorAll('label'))
-    .find(el => el.textContent === label)!.querySelector('input')!
-  await act(async () => check('Slides').click())
-  await click('Export selected')
   expect(ipc).toHaveBeenCalledWith('workspace_export', expect.objectContaining({
-    selected: expect.arrayContaining(['slide:hymn', 'library:Songs']),
+    workspaceId: 1, packMedia: true, project: saved,
   }), undefined)
+
+  await click('Import workspace')
+  expect(panel.querySelector('input')?.value).toBe('Sunday')
   await click('Import')
-  await click('Expand Slides')
-  await click('Expand Songs')
-  await click('Expand Sunday hymn')
-  await act(async () => check('Slide 2 · Chorus').click())
-  expect(check('Slides').indeterminate).toBe(true)
-  await click('Choose folder')
-  await click('Import selected')
-  expect(ipc).toHaveBeenCalledWith('workspace_import', expect.objectContaining({
-    destination: '/Booth', selected: ['entry:hymn:v2'],
-  }), undefined)
+  expect(ipc).toHaveBeenCalledWith('workspace_import', { token: 7, name: 'Sunday' }, undefined)
   expect(panel.textContent).toContain('Workspace imported.')
+  expect(currentId).toBe(1)
+  await act(async () => {
+    const select = panel.querySelector('select')!
+    select.value = '2'
+    select.dispatchEvent(new Event('change', { bubbles: true }))
+  })
+  await click('Switch workspace')
+  expect(currentId).toBe(2)
+  expect(container.textContent).toContain('Imported service')
+  expect(container.querySelector('.workspace-selector option:checked')?.textContent).toBe('Sunday (current)')
 })

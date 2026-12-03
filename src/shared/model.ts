@@ -177,6 +177,7 @@ export interface Stage {
   cue: AudienceCue | null
   blackout: boolean
   playing: boolean
+  ended: boolean
   duration: number
   position: number
   volume: number
@@ -192,6 +193,7 @@ export const emptyStage: Stage = {
   cue: null,
   blackout: false,
   playing: false,
+  ended: false,
   duration: 0,
   position: 0,
   volume: 1,

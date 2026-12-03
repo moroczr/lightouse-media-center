@@ -1,21 +1,18 @@
 import { useEffect, useState } from 'react'
-import { BookOpen, Download, Globe, Images, FolderSync } from 'lucide-react'
+import { BookOpen, Download, Globe, Images } from 'lucide-react'
 import { useLanguage } from '../shared/i18n'
 import type { Language, Message } from '../shared/messages'
 import { bible, desktop } from '../shared/bridge'
-import { translationName, type BibleSettings, type Project } from '../shared/model'
+import { translationName, type BibleSettings } from '../shared/model'
 import { Dialog } from './Editors'
 import { BibleDownloads } from './BibleDownloads'
 import { SlidesSettings } from './SlidesSettings'
 import { defineTabs, TabList } from './TabList'
 
-import { WorkspaceTransfer } from './WorkspaceTransfer'
-
 const tabs = defineTabs('settings', [
   { id: 'general', label: 'General', icon: Globe },
   { id: 'bible', label: 'Bible', icon: BookOpen },
   { id: 'slides', label: 'Slides', icon: Images },
-  { id: 'workspace', label: 'Workspace', icon: FolderSync },
 ])
 
 const bibleTabs = defineTabs('bible-settings', [
@@ -26,8 +23,8 @@ const bibleTabs = defineTabs('bible-settings', [
 type BibleTab = (typeof bibleTabs.options)[number]['id']
 type Tab = (typeof tabs.options)[number]['id']
 
-export function SettingsDialog({ onClose, onBibleChange, snapshot, onImported }: {
-  onClose: () => void; onBibleChange: () => void; snapshot: () => Promise<Project>; onImported: (project: Project) => void
+export function SettingsDialog({ onClose, onBibleChange }: {
+  onClose: () => void; onBibleChange: () => void
 }) {
   const { language, setLanguage, t } = useLanguage()
   const [tab, setTab] = useState<Tab>('general')
@@ -129,13 +126,6 @@ export function SettingsDialog({ onClose, onBibleChange, snapshot, onImported }:
       </section>
       <section {...tabs.panelProps('slides', tab)}>
         <SlidesSettings busy={busy} onBusyChange={setBusy} />
-      </section>
-      <section {...tabs.panelProps('workspace', tab)}>
-        <WorkspaceTransfer busy={busy} onBusy={setBusy} snapshot={snapshot} onImported={project => {
-          onImported(project)
-          onBibleChange()
-          void bible.settings().then(setSettings).catch(() => setError('Could not load Bible translations.'))
-        }} />
       </section>
       <div className="dialog-actions settings-actions">
         <button type="button" className="button button-primary" disabled={busy} onClick={onClose}>{t('Done')}</button>

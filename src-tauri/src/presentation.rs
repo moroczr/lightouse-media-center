@@ -68,6 +68,7 @@ pub struct Stage {
     cue: Option<Cue>,
     blackout: bool,
     playing: bool,
+    ended: bool,
     position: f64,
     duration: f64,
     volume: f64,
@@ -85,6 +86,7 @@ impl Default for Stage {
             cue: None,
             blackout: false,
             playing: false,
+            ended: false,
             position: 0.0,
             duration: 0.0,
             volume: 1.0,
@@ -141,6 +143,19 @@ impl Presentation {
             fade,
             ..Stage::default()
         }))
+    }
+
+    pub fn reset(&self, app: &AppHandle, fade: bool) -> CommandResult<()> {
+        self.update(app, |stage| {
+            *stage = Stage {
+                revision: stage.revision + 1,
+                playback_revision: stage.playback_revision + 1,
+                fade,
+                ..Stage::default()
+            };
+            Ok(true)
+        })?;
+        Ok(())
     }
 
     fn stage(&self) -> CommandResult<MutexGuard<'_, Stage>> {
@@ -503,6 +518,7 @@ pub fn control_playback(
             PlaybackAction::Seek { position } => Some(position),
             PlaybackAction::Skip { seconds } => Some(stage.position + seconds),
         };
+        stage.ended = false;
         stage.playback_revision += 1;
         if let Some(position) = seek {
             stage.position = position.clamp(0.0, stage.duration);
@@ -536,6 +552,9 @@ pub fn report_playback(
         }
         stage.position = report.position.max(0.0);
         stage.duration = report.duration.max(0.0);
+        if stage.playing && report.ended && report.error.is_none() {
+            stage.ended = true;
+        }
         if report.ended || report.error.is_some() {
             stage.playing = false;
         }

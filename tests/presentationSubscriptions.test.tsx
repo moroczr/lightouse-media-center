@@ -102,6 +102,66 @@ it('previews an opened image and sends it to both live screens as a still cue', 
   await act(async () => { await bridge.setBlackout(false) })
 })
 
+it('auto plays the cue list after media finishes and cancels the still timer when unchecked', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] })
+  const kiosk = new BroadcastChannel('lighthouse-stage')
+  try {
+    vi.spyOn(bridge, 'isKioskOpen').mockResolvedValue(true)
+    vi.spyOn(bridge, 'loadProject').mockResolvedValue({
+      version: 1, displayId: null, sources: [], textLibrary: [], slideLibraries: [],
+      playlists: [{ id: 'list', kind: 'playlist', title: 'Service', children: [
+        { id: 'song', kind: 'audio', title: 'Song', path: '/song.mp3' },
+        { id: 'group', kind: 'playlist', title: 'Images', children: [
+          { id: 'welcome', kind: 'image', title: 'Welcome', path: '/welcome.jpg' },
+          { id: 'closing', kind: 'image', title: 'Closing', path: '/closing.jpg' },
+        ] },
+      ] }],
+    })
+    vi.spyOn(bridge, 'resolveCue').mockImplementation(async cue => {
+      if (!('path' in cue)) throw new Error('Expected media')
+      return { id: cue.id, title: cue.title, kind: cue.kind, url: cue.path }
+    })
+    const tick = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms) })
+    await render(<Studio />)
+    const panel = container.querySelector('#workspace-panel-cues')!
+    const checkbox = panel.querySelector<HTMLInputElement>('input[type=checkbox]')!
+    expect(checkbox.checked).toBe(false)
+    await act(async () => container.querySelector<HTMLButtonElement>('.playlist-link')!.click())
+    await act(async () => checkbox.click())
+    await act(async () => container.querySelector<HTMLButtonElement>('button[aria-label="Go live"]')!.click())
+    const song = await bridge.getStage()
+    expect(song.cue?.id).toBe('song')
+    await act(async () => { await bridge.controlPlayback(song.revision, { kind: 'pause' }) })
+    await tick(6000)
+    expect((await bridge.getStage()).revision).toBe(song.revision)
+    const playing = await act(async () => bridge.controlPlayback(song.revision, { kind: 'play' }))
+    await act(async () => {
+      const reported = new Promise<void>(resolve => window.addEventListener('lighthouse-stage', () => resolve(), { once: true }))
+      kiosk.postMessage({ type: 'report', revision: playing.revision, playbackRevision: playing.playbackRevision,
+        report: { position: 9, duration: 9, ended: true, error: null } })
+      await reported
+    })
+    await tick(1999)
+    expect((await bridge.getStage()).cue?.id).toBe('song')
+    await tick(1)
+    expect((await bridge.getStage()).cue?.id).toBe('welcome')
+    await tick(6000)
+    await act(async () => checkbox.click())
+    await tick(6000)
+    expect((await bridge.getStage()).cue?.id).toBe('welcome')
+    await act(async () => checkbox.click())
+    await tick(6999)
+    expect((await bridge.getStage()).cue?.id).toBe('welcome')
+    await tick(1)
+    expect((await bridge.getStage()).cue?.id).toBe('closing')
+    await tick(8000)
+    expect((await bridge.getStage()).cue?.id).toBe('closing')
+  } finally {
+    kiosk.close()
+    vi.useRealTimers()
+  }
+})
+
 it('shows a rejected initial load in Studio and recovers in both windows on the next event', async () => {
   vi.spyOn(bridge, 'getStage').mockRejectedValue(new Error('Stage unavailable'))
   await render(<><Studio /><Kiosk /></>)

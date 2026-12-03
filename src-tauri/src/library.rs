@@ -14,10 +14,13 @@ use tauri_plugin_dialog::DialogExt;
 pub(crate) mod bible_downloads;
 #[path = "bible_settings.rs"]
 pub(crate) mod bible_settings;
-#[path = "transfer/mod.rs"]
-pub(crate) mod transfer;
 #[path = "slide_settings.rs"]
 pub(crate) mod slide_settings;
+#[path = "transfer/mod.rs"]
+pub(crate) mod transfer;
+
+#[path = "workspaces.rs"]
+pub(crate) mod workspaces;
 
 const VIDEO: &[&str] = &["mp4", "m4v", "mov", "webm", "ogv"];
 const AUDIO: &[&str] = &["mp3", "m4a", "aac", "wav", "ogg", "oga", "flac", "opus"];
@@ -29,6 +32,7 @@ type CommandResult<T> = Result<T, String>;
 pub struct Library {
     db: Mutex<Connection>,
     bible_directory: PathBuf,
+    directory: PathBuf,
     picks: Mutex<Picks>,
 }
 
@@ -104,44 +108,31 @@ impl Library {
     ) -> Result<Self, Box<dyn std::error::Error>> {
         fs::create_dir_all(directory)?;
         let mut db = Connection::open(directory.join("lighthouse.sqlite3"))?;
-        db.execute_batch(
-            "
-            CREATE TABLE IF NOT EXISTS workspace (
-                id INTEGER PRIMARY KEY CHECK (id = 1),
-                project TEXT NOT NULL
-            );
-            CREATE TABLE IF NOT EXISTS playback_preferences (
-                id INTEGER PRIMARY KEY CHECK (id = 1),
-                fade INTEGER NOT NULL
-            );
-            CREATE TABLE IF NOT EXISTS kiosk_background (
-                id INTEGER PRIMARY KEY CHECK (id = 1),
-                name TEXT NOT NULL,
-                mime TEXT NOT NULL,
-                data BLOB NOT NULL
-            );
-            ",
-        )?;
-        bible_settings::initialize(&db)?;
-        slide_settings::initialize(&db)?;
+        workspaces::initialize(&mut db)?;
         fs::create_dir_all(&bible_directory)?;
         bible_settings::migrate_legacy(&mut db, &directory.join("bibles"), &bible_directory)?;
         Ok(Self {
             db: Mutex::new(db),
             bible_directory,
+            directory: directory.to_owned(),
             picks: Mutex::new(Picks::default()),
         })
     }
 
     fn store_bible(db: &Connection, id: &str, name: &str, data: BibleData) -> rusqlite::Result<()> {
-        db.execute("INSERT INTO translations VALUES (?1, ?2)", params![id, name])?;
+        db.execute(
+            "INSERT INTO translations VALUES (?1, ?2)",
+            params![id, name],
+        )?;
         let mut add_book = db.prepare("INSERT INTO books VALUES (?1, ?2, ?3, ?4, ?5)")?;
         let mut add_alias = db.prepare("INSERT INTO book_aliases VALUES (?1, ?2, ?3, ?4)")?;
         for (position, book) in data.books.into_iter().enumerate() {
             add_book.execute(params![id, book.id, book.name, book.chapters, position])?;
             if book.alternate_name.is_some() || book.abbreviation.is_some() {
                 add_alias.execute(params![
-                    id, book.id, book.alternate_name.as_deref().unwrap_or(&book.name),
+                    id,
+                    book.id,
+                    book.alternate_name.as_deref().unwrap_or(&book.name),
                     book.abbreviation.unwrap_or_default(),
                 ])?;
             }
@@ -163,7 +154,7 @@ impl Library {
         let fade = self
             .db()?
             .query_row(
-                "SELECT fade FROM playback_preferences WHERE id = 1",
+                "SELECT fade FROM playback_preferences WHERE id = (SELECT workspace_id FROM workspace_selection WHERE singleton = 1)",
                 [],
                 |row| row.get(0),
             )
@@ -174,7 +165,7 @@ impl Library {
 
     pub fn save_fade(&self, enabled: bool) -> CommandResult<()> {
         self.db()?.execute(
-            "INSERT INTO playback_preferences (id, fade) VALUES (1, ?1) ON CONFLICT(id) DO UPDATE SET fade = excluded.fade",
+            "INSERT INTO playback_preferences (id, fade) VALUES ((SELECT workspace_id FROM workspace_selection WHERE singleton = 1), ?1) ON CONFLICT(id) DO UPDATE SET fade = excluded.fade",
             [enabled],
         ).map_err(message)?;
         Ok(())
@@ -192,8 +183,7 @@ impl Library {
             }
         }
         .ok_or_else(|| format!("Bible edition {translation} is not installed."))?;
-        open_bible_file(&path)
-            .map_err(|_| "Could not read the Bible translation.".into())
+        open_bible_file(&path).map_err(|_| "Could not read the Bible translation.".into())
     }
 
     fn picks(&self) -> CommandResult<MutexGuard<'_, Picks>> {
@@ -205,7 +195,7 @@ impl Library {
     fn project(&self) -> CommandResult<Option<Value>> {
         let project: Option<String> = self
             .db()?
-            .query_row("SELECT project FROM workspace WHERE id = 1", [], |row| {
+            .query_row("SELECT project FROM workspace WHERE id = (SELECT workspace_id FROM workspace_selection WHERE singleton = 1)", [], |row| {
                 row.get(0)
             })
             .optional()
@@ -218,7 +208,7 @@ impl Library {
     fn kiosk_background(&self) -> CommandResult<Option<BackgroundImage>> {
         self.db()?
             .query_row(
-                "SELECT name, mime, data FROM kiosk_background WHERE id = 1",
+                "SELECT name, mime, data FROM kiosk_background WHERE id = (SELECT workspace_id FROM workspace_selection WHERE singleton = 1)",
                 [],
                 |row| {
                     let name: String = row.get(0)?;
@@ -238,13 +228,13 @@ impl Library {
         if let Some(background) = background {
             let (mime, data) = decode_background(&background.url)?;
             self.db()?.execute(
-                "INSERT INTO kiosk_background VALUES (1, ?1, ?2, ?3)
+                "INSERT INTO kiosk_background VALUES ((SELECT workspace_id FROM workspace_selection WHERE singleton = 1), ?1, ?2, ?3)
                  ON CONFLICT(id) DO UPDATE SET name = excluded.name, mime = excluded.mime, data = excluded.data",
                 params![background.name, mime, data],
             ).map_err(message)?;
         } else {
             self.db()?
-                .execute("DELETE FROM kiosk_background WHERE id = 1", [])
+                .execute("DELETE FROM kiosk_background WHERE id = (SELECT workspace_id FROM workspace_selection WHERE singleton = 1)", [])
                 .map_err(message)?;
         }
         Ok(())
@@ -264,7 +254,11 @@ impl Library {
             );
         }
         for source in project["sources"].as_array().into_iter().flatten() {
-            paths.files.extend(transfer::retained_media(source)?.into_values().map(PathBuf::from));
+            paths.files.extend(
+                transfer::retained_media(source)?
+                    .into_values()
+                    .map(PathBuf::from),
+            );
         }
         if let Some(playlists) = project["playlists"].as_array() {
             collect_media(playlists, &mut paths.files);
@@ -313,22 +307,32 @@ pub fn save_project(
     window: WebviewWindow,
     library: State<'_, Library>,
     project: Value,
+    workspace_id: i64,
 ) -> CommandResult<()> {
     studio_only(&window)?;
     if project["version"] != 1 || !project["playlists"].is_array() {
         return Err("Invalid workspace format.".into());
     }
     let json = serde_json::to_string(&project).map_err(message)?;
-    library.db()?.execute(
-        "INSERT INTO workspace VALUES (1, ?1) ON CONFLICT(id) DO UPDATE SET project = excluded.project",
-        [json],
-    ).map_err(message)?;
+    let updated = library
+        .db()?
+        .execute(
+            "UPDATE workspace SET project = ?1 WHERE id = ?2 AND name IS NOT NULL
+             AND id = (SELECT workspace_id FROM workspace_selection)",
+            params![json, workspace_id],
+        )
+        .map_err(message)?;
+    if updated == 0 {
+        return Err("Workspace is unavailable.".into());
+    }
     Ok(())
 }
 
 fn valid_translation_id(id: &str) -> bool {
     !id.is_empty()
-        && id.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-'))
+        && id
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-'))
 }
 
 fn open_bible_file(path: &Path) -> rusqlite::Result<Connection> {
@@ -671,7 +675,8 @@ pub async fn list_media(
     }
     let mut files = scan_media_folder(&folder)?;
     if let Some(project) = library.project()? {
-        if let Some(src) = project["sources"].as_array()
+        if let Some(src) = project["sources"]
+            .as_array()
             .and_then(|sources| sources.iter().find(|source| source["path"] == path))
         {
             for (relative, original) in transfer::retained_media(src)? {

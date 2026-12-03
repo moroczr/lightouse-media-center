@@ -1,6 +1,7 @@
 use super::*;
 use sha2::{Digest, Sha256};
-use std::collections::{BTreeMap, HashMap, HashSet};
+#[cfg(test)]
+use std::collections::HashMap;
 
 pub(super) fn source_id(source: &Value) -> String {
     source["archiveId"]
@@ -29,12 +30,13 @@ pub(super) fn folder_alias(name: &str, used: &mut HashSet<String>) -> String {
     alias
 }
 
+#[cfg(test)]
 pub(super) struct Catalog {
     pub manifest: Manifest,
     pub files: HashMap<String, PathBuf>,
-    pub warnings: Vec<String>,
 }
 
+#[cfg(test)]
 impl Catalog {
     pub fn load(library: &Library, project: &Value) -> Result<Self> {
         let mut lists: Vec<Cue> =
@@ -89,7 +91,6 @@ impl Catalog {
         let mut sources = Vec::new();
         let mut files = HashMap::new();
         let mut relative = HashMap::new();
-        let mut warnings = Vec::new();
         let approved = library.saved_paths()?;
         for (root, id) in roots {
             let folder = folder_alias(
@@ -103,7 +104,7 @@ impl Catalog {
                 }
                 match scan_media_folder(&root) {
                     Ok(found) => items.extend(found.into_iter().map(|f| PathBuf::from(f.path))),
-                    Err(_) => warnings.push(folder.clone()),
+                    Err(_) => (),
                 }
             }
             items.extend(paths.iter().filter(|p| p.starts_with(&root)).cloned());
@@ -166,7 +167,6 @@ impl Catalog {
                 backgrounds,
             },
             files,
-            warnings,
         })
     }
 }

@@ -1,4 +1,6 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { WorkspaceTransfer, type WorkspaceList } from './WorkspaceTransfer'
+import { invoke } from '@tauri-apps/api/core'
+import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
 import {
   BookOpen, ChevronDown, ChevronLeft, ChevronRight, CircleAlert, Image as ImageIcon, LibraryBig, ListMusic, ListPlus,
   Monitor, MonitorOff, PanelLeftClose, PanelLeftOpen, Pencil, Play, Plus, RadioTower, Save, Settings, Trash2, Type, X,
@@ -13,7 +15,7 @@ import {
   controlPlayback, present, resolveCue, saveProject, setBlackout, slideSettings,
 } from '../shared/bridge'
 import {
-  builtInSlideDefaults, copyLibraryTextSlide, findCueAncestors, flatten, mediaCue, normalizeTextSlideFolder, starterProject, textSlideCues, updateGroup,
+  builtInSlideDefaults, copyLibraryTextSlide, findCueAncestors, flatten, hasPlayback, mediaCue, normalizeTextSlideFolder, starterProject, textSlideCues, updateGroup,
   type AudienceCue, type AudienceScriptureCue, type Cue, type Display, type Group, type Item, type MediaFile,
   type LibraryTextSlide, type Project, type ScriptureCue, type TextCue, type TextSlide, type Theme, welcomePreview,
 } from '../shared/model'
@@ -55,6 +57,9 @@ type TextPanel =
   | { kind: 'rename-library'; folder: string }
   | { kind: 'saved-slide'; folder: string; existing?: TextSlide }
   | { kind: 'cue'; existing: TextSlide }
+
+const autoPlayDelayMs = 2000
+const stillCueDurationMs = 5000
 
 const libraryActions = {
   media: { kind: 'media', shortcut: 'M' },
@@ -107,32 +112,80 @@ function useResolvedCue(item: Exclude<Cue, TextCue> | undefined) {
 type WorkspaceLoad =
   | { status: 'loading' }
   | { status: 'failed'; message: string }
-  | { status: 'ready'; saved: Project | null }
+  | { status: 'setup' }
+  | { status: 'ready'; saved: Project | null; list?: WorkspaceList }
 
 export default function Studio() {
   const { t } = useLanguage()
   const [workspace, setWorkspace] = useState<WorkspaceLoad>({ status: 'loading' })
+  const [name, setName] = useState('')
+  const [setupError, setSetupError] = useState('')
+  const [creating, setCreating] = useState(false)
   const loading = workspace.status === 'loading'
+
+  async function load(previousId?: number | null): Promise<WorkspaceLoad> {
+    const list = desktop ? await invoke<WorkspaceList>('list_workspaces') : undefined
+    if (list && list.currentId === null) return { status: 'setup' }
+    if (workspace.status === 'ready' && list?.currentId === previousId) {
+      return { ...workspace, list }
+    }
+    return { status: 'ready', saved: await loadProject(), list }
+  }
 
   useEffect(() => {
     if (!loading) return
     let active = true
-    void loadProject().then(saved => {
-      if (active) setWorkspace({ status: 'ready', saved })
+    void load().then(next => {
+      if (active) setWorkspace(next)
     }).catch(reason => {
       if (active) setWorkspace({ status: 'failed', message: errorText(reason) })
     })
     return () => { active = false }
   }, [loading])
 
-  if (workspace.status === 'ready') return <StudioWorkspace saved={workspace.saved} />
+  async function create() {
+    setCreating(true)
+    setSetupError('')
+    try {
+      await invoke('create_workspace', { name })
+      setName('')
+      setWorkspace({ status: 'loading' })
+    } catch (reason) {
+      setSetupError(errorText(reason))
+    } finally {
+      setCreating(false)
+    }
+  }
+
+  if (workspace.status === 'ready') {
+    return <StudioWorkspace key={workspace.list?.currentId ?? 'browser'} saved={workspace.saved}
+      workspaces={workspace.list} onWorkspacesChanged={async () => {
+        try {
+          const next = await load(workspace.list?.currentId)
+          if (next.status === 'ready' && next.list?.currentId !== workspace.list?.currentId) bible.clearSearchCache()
+          setWorkspace(next)
+        } catch (reason) {
+          setWorkspace({ status: 'failed', message: errorText(reason) })
+        }
+      }} />
+  }
 
   return (
     <main className="workspace-startup">
       {workspace.status === 'failed' ? <>
         <p role="alert">{t('Could not open the workspace: {detail}', { detail: translateError(t, workspace.message) })}</p>
         <button type="button" className="button" onClick={() => setWorkspace({ status: 'loading' })}>{t('Retry')}</button>
-      </> : <p role="status">{t('Loading workspace…')}</p>}
+      </> : workspace.status === 'setup' ? <form className="editor workspace-setup" onSubmit={event => {
+        event.preventDefault()
+        if (!creating && name.trim()) void create()
+      }}>
+        <h1>{t('Name your workspace')}</h1>
+        <label>{t('Workspace name')}
+          <input required autoFocus maxLength={120} disabled={creating} value={name} onChange={event => setName(event.target.value)} />
+        </label>
+        <button type="submit" className="button button-primary" disabled={creating || !name.trim()}>{t('Create')}</button>
+        {setupError && <p role="alert">{translateError(t, setupError)}</p>}
+      </form> : <p role="status">{t('Loading workspace…')}</p>}
     </main>
   )
 }
@@ -153,8 +206,11 @@ function emptyPlaylist(): Group {
   return { id: crypto.randomUUID(), kind: 'playlist', title: '', children: [] }
 }
 
-function StudioWorkspace({ saved }: { saved: Project | null }) {
+function StudioWorkspace({ saved, workspaces, onWorkspacesChanged }: {
+  saved: Project | null; workspaces?: WorkspaceList; onWorkspacesChanged: () => Promise<void>
+}) {
   const { t } = useLanguage()
+  const workspaceId = workspaces?.currentId ?? undefined
   const [project, setProject] = useState<Project>(saved ?? starterProject)
   const [saveError, setSaveError] = useState('')
   const lastWrite = useRef(project)
@@ -165,6 +221,8 @@ function StudioWorkspace({ saved }: { saved: Project | null }) {
     ? active !== original && JSON.stringify(active) !== JSON.stringify(original)
     : active.children.length > 0, [active, original])
   const [savingPlaylist, setSavingPlaylist] = useState(false)
+  const [autoPlay, setAutoPlay] = useState(false)
+  const [listPlayback, setListPlayback] = useState<{ playlistId: string; revision: number }>()
   const [cueId, setCueId] = useState<string | null>(null)
   const [displayList, setDisplayList] = useState<Display[]>([])
   const [kiosk, setKiosk] = useState(false)
@@ -263,7 +321,7 @@ function StudioWorkspace({ saved }: { saved: Project | null }) {
     const write = saves.current.then(async () => {
       const lists = lastWrite.current.playlists
       const next = { ...settings, playlists: changeLists ? changeLists(lists) : lists }
-      await saveProject(next)
+      await saveProject(next, workspaceId)
       lastWrite.current = next
       setPersisted(next)
       setSaveError('')
@@ -349,6 +407,7 @@ function StudioWorkspace({ saved }: { saved: Project | null }) {
 
   function openPlaylist(destination: Group | null) {
     const root = destination ?? emptyPlaylist()
+    setListPlayback(undefined)
     updatePlaylist(root)
     setCueId(flatten(root.children)[0]?.id ?? null)
     showCueList()
@@ -386,21 +445,27 @@ function StudioWorkspace({ saved }: { saved: Project | null }) {
     }
   }
 
-  async function send(item: Cue, mode: 'advance' | 'keep-queue', textCues: TextCue[] = []) {
+  async function send(item: Cue, source: 'playlist' | 'playlist-drop' | 'library', textCues: TextCue[] = [],
+    automatic?: { revision: number; signal: AbortSignal }) {
     if (transmittingRef.current) return false
     transmittingRef.current = true
     setTransmitting(true)
     try {
       const cue = await resolveCue(item.kind === 'text' ? { ...item, theme: textTheme } : item)
-      await present(cue)
+      if (automatic?.signal.aborted) return false
+      const shown = await present(cue, automatic?.revision)
+      if (automatic && (shown.revision !== automatic.revision + 1 || shown.cue?.id !== item.id)) return false
+      setListPlayback(source === 'library' ? undefined : { playlistId: active.id, revision: shown.revision })
       setLiveTextCues(textCues)
-      if (mode === 'advance') {
+      if (source === 'playlist') {
         const currentIndex = sequence.findIndex(candidate => candidate.id === item.id)
-        setCueId(current => current === item.id ? sequence[currentIndex + 1]?.id ?? null : current)
+        setCueId(current => automatic || current === item.id ? sequence[currentIndex + 1]?.id ?? null : current)
       }
       if (!kiosk) tell('Cue staged. Launch Kiosk to present it.')
       return true
     } catch (reason) {
+      if (automatic?.signal.aborted) return false
+      if (automatic) setAutoPlay(false)
       tell(errorText(reason), true)
       return false
     } finally {
@@ -408,6 +473,24 @@ function StudioWorkspace({ saved }: { saved: Project | null }) {
       setTransmitting(false)
     }
   }
+
+  const liveIndex = sequence.findIndex(item => item.id === currentCueId)
+  const following = liveIndex >= 0 ? sequence[liveIndex + 1] : undefined
+  const canAutoPlay = autoPlay && kiosk && !stage.error && listPlayback?.playlistId === active.id
+    && listPlayback.revision === stage.revision
+  const timedMedia = hasPlayback(stage.cue)
+  const advanceAutomatically = useEffectEvent((item: Cue, revision: number, signal: AbortSignal) => {
+    void send(item, 'playlist', [], { revision, signal })
+  })
+
+  useEffect(() => {
+    if (!canAutoPlay || !following || (timedMedia && !stage.ended)) return
+    const controller = new AbortController()
+    const timer = window.setTimeout(() => {
+      advanceAutomatically(following, stage.revision, controller.signal)
+    }, autoPlayDelayMs + (timedMedia ? 0 : stillCueDurationMs))
+    return () => { window.clearTimeout(timer); controller.abort() }
+  }, [canAutoPlay, following, timedMedia, stage.ended, stage.revision])
 
   async function changeTextTheme(theme: Theme) {
     if (theme === textTheme || savingTextTheme) return
@@ -424,7 +507,7 @@ function StudioWorkspace({ saved }: { saved: Project | null }) {
 
   function sendLibrarySlide({ item, index }: LibrarySlideSelection) {
     const cues = textSlideCues(copyLibraryTextSlide(item))
-    if (cues[index]) void send(cues[index], 'keep-queue', cues)
+    if (cues[index]) void send(cues[index], 'library', cues)
   }
 
   function showAdjacentTextSlide(direction: -1 | 1) {
@@ -443,18 +526,18 @@ function StudioWorkspace({ saved }: { saved: Project | null }) {
       sendLibrarySlide(slideSelection)
       return
     }
-    void send(upcoming, browserPreview ? 'keep-queue' : 'advance')
+    void send(upcoming, browserPreview ? 'library' : 'playlist')
   }
 
   function takeCue(id: string) {
     const cue = sequence.find(item => item.id === id)
-    if (cue) void send(cue, 'advance')
+    if (cue) void send(cue, 'playlist')
   }
 
   function dropCue(id: string, destination: CueDropTarget) {
     const cue = sequence.find(item => item.id === id)
     if (!cue) return
-    if (destination === 'live') void send(cue, 'keep-queue')
+    if (destination === 'live') void send(cue, 'playlist-drop')
     else cueItem(cue.id)
   }
 
@@ -506,6 +589,7 @@ function StudioWorkspace({ saved }: { saved: Project | null }) {
     function shortcuts(event: KeyboardEvent) {
       if (event.altKey || event[COMMAND_KEY.other] || event.repeat || event.isComposing || event.defaultPrevented) return
       const target = event.target
+      const dialogOpen = editor || document.querySelector('dialog[open]')
       if (event[COMMAND_KEY.pressed]) {
         const shortcut = `${event.shiftKey ? 'Shift+' : ''}${event.key.toUpperCase()}`
         if (shortcut === 'Shift+B') {
@@ -513,7 +597,7 @@ function StudioWorkspace({ saved }: { saved: Project | null }) {
           toggleBlackout()
           return
         }
-        if (editor && editor.kind !== 'pick-cue') return
+        if (dialogOpen && editor?.kind !== 'pick-cue') return
         const action = libraryItems.find(item => item.shortcut === shortcut)
         if (!action) return
         event.preventDefault()
@@ -521,7 +605,7 @@ function StudioWorkspace({ saved }: { saved: Project | null }) {
         else activateTab(action.kind, true)
         return
       }
-      if (editor || (target instanceof HTMLElement && target.closest('input, textarea, select, button, summary, [contenteditable]'))) return
+      if (dialogOpen || (target instanceof HTMLElement && target.closest('input, textarea, select, button, summary, [contenteditable]'))) return
       if (tab === 'cues') {
         if (event.key === 'ArrowUp' && (index > 0 || index < 0)) { event.preventDefault(); nudge(-1) }
         if (event.key === 'ArrowDown') { event.preventDefault(); nudge(1) }
@@ -741,7 +825,7 @@ function StudioWorkspace({ saved }: { saved: Project | null }) {
   return (
     <div className={`studio-shell${drag.preview ? ' studio-shell--dragging' : ''}`} {...drag.handlers}>
       <div className="workspace">
-        <aside className={`sidebar${sidebarOpen ? '' : ' sidebar--collapsed'}`} aria-label={t('Playlists')}>
+        <aside className={`sidebar${sidebarOpen ? '' : ' sidebar--collapsed'}`}>
           <div className="sidebar-kiosk" role="group" aria-label={t('Kiosk controls')}>
             <div className="sidebar-kiosk-heading">
               <div className="sidebar-kiosk-status" title={t(kiosk ? 'Kiosk connected' : 'Kiosk on standby')}>
@@ -776,6 +860,15 @@ function StudioWorkspace({ saved }: { saved: Project | null }) {
             </button>
           </div>
           <div id="studio-sidebar-content" className="sidebar-content" hidden={!sidebarOpen}>
+            {workspaces && <WorkspaceTransfer list={workspaces} onChanged={onWorkspacesChanged}
+              snapshot={async () => {
+                if (!await saves.current) throw new Error('Could not save changes before workspace transfer.')
+                return lastWrite.current
+              }}
+              beforeSwitch={async () => {
+                if (dirty) throw new Error('Save or discard the playlist draft before switching workspaces.')
+                if (!await saves.current) throw new Error('Could not save changes before workspace transfer.')
+              }} />}
             <section aria-labelledby="playlists-heading">
               <div className="sidebar-heading">
                 <h2 id="playlists-heading">{t('Playlists')}</h2>
@@ -849,6 +942,10 @@ function StudioWorkspace({ saved }: { saved: Project | null }) {
                       disabled={savingPlaylist} onClick={() => setEditor({ kind: 'rename', parent: null, existing: active })}><Pencil size={14} /></button>}
                   </div>
                   <div className="cue-toolbar-actions">
+                    <label className="cue-auto-play">
+                      <input type="checkbox" checked={autoPlay} onChange={event => setAutoPlay(event.target.checked)} />
+                      {t('Auto play')}
+                    </label>
                     {original && <button className="icon-button" aria-label={t('New playlist')} title={t('New playlist')}
                       disabled={savingPlaylist} onClick={() => selectPlaylist(null)}><ListPlus size={16} /></button>}
                     <button className="button" disabled={!active.children.length || savingPlaylist}
@@ -881,7 +978,7 @@ function StudioWorkspace({ saved }: { saved: Project | null }) {
               <section {...workspaceTabs.panelProps('media', tab)} className="tool-panel" tabIndex={0}>
                 <MediaBrowser active={tab === 'media'} sources={project.sources} filter={mediaFilter} onFilterChange={setMediaFilter}
                   view={mediaView} onViewChange={setMediaView} onAddFolder={addSource} onRemoveFolder={removeSource} busy={transmitting}
-                  onPreview={setMediaSelection} onLive={file => void send(mediaCue(file), 'keep-queue')}
+                  onPreview={setMediaSelection} onLive={file => void send(mediaCue(file), 'library')}
                   onCuePointerDown={drag.start} />
               </section>
 
@@ -901,7 +998,7 @@ function StudioWorkspace({ saved }: { saved: Project | null }) {
                 <div className="scripture-lookup" hidden={!!scriptureEdit}>
                   <ScriptureEditor ref={scriptureLookup} active={tab === 'scripture' && !scriptureEdit} settingsRevision={bibleSettingsRevision} busy={transmitting}
                     view={scriptureView} onViewChange={setScriptureView}
-                    onPreview={setVersePreview} onLive={cue => send(cue, 'keep-queue')}
+                    onPreview={setVersePreview} onLive={cue => send(cue, 'library')}
                     onCuePointerDown={drag.start} />
                 </div>
               </section>
@@ -982,26 +1079,6 @@ function StudioWorkspace({ saved }: { saved: Project | null }) {
       </div>}
 
       {editor?.kind === 'settings' && <SettingsDialog onClose={() => setEditor(null)}
-        snapshot={async () => {
-          if (!await saves.current) throw new Error('Could not save changes before workspace transfer.')
-          return lastWrite.current
-        }}
-        onImported={next => {
-          lastWrite.current = next
-          setProject(next)
-          setPersisted(next)
-          if (original && !dirty) {
-            const updated = next.playlists.find(p => p.id === original.id)
-            if (updated) {
-              updatePlaylist(updated)
-              setCueId(id => flatten(updated.children).some(c => c.id === id) ? id : flatten(updated.children)[0]?.id ?? null)
-            }
-          }
-          setMediaSelection(undefined)
-          setSlideSelection(undefined)
-          bible.clearSearchCache()
-          void reloadThemes()
-        }}
         onBibleChange={() => setBibleSettingsRevision(revision => revision + 1)} />}
       {editor?.kind === 'pick-cue' && (
         <CuePickerDialog tab={editor.tab} onTabChange={tab => setEditor({ ...editor, tab })}

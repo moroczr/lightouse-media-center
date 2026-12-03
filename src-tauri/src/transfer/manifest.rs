@@ -192,6 +192,7 @@ impl Manifest {
         Ok(())
     }
 
+    #[cfg(test)]
     pub(super) fn selected(&self, keys: &HashSet<String>) -> Result<Self> {
         let mut m = self.clone();
         let has = |kind: &str, id: &str| keys.contains(&format!("{kind}:{id}"));

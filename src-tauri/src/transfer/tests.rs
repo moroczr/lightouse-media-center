@@ -46,7 +46,10 @@ fn selective_round_trip_relinks_files_and_overwrites_on_repeat() {
         {"id":"one","text":"First"},{"id":"two","text":"Second"}]}}]);
     from.db()
         .unwrap()
-        .execute("INSERT INTO workspace VALUES(1,?1)", [project.to_string()])
+        .execute(
+            "UPDATE workspace SET project = ?1 WHERE id = 1",
+            [project.to_string()],
+        )
         .unwrap();
     let c = Catalog::load(&from, &project).unwrap();
     let index = c
@@ -181,4 +184,130 @@ fn rejects_plain_zips_unsafe_paths_and_rolls_back_replacements() {
     changes.install().unwrap();
     drop(changes);
     assert_eq!(fs::read(old).unwrap(), b"original");
+}
+
+#[test]
+fn complete_archives_isolate_workspaces_restore_media_and_only_install_enabled_bibles() {
+    let dir = tempdir().unwrap();
+    let root = dunce::canonicalize(dir.path()).unwrap();
+    let from = Library::open(&root.join("from"), root.join("from-bibles")).unwrap();
+    let to = Library::open(&root.join("to"), root.join("to-bibles")).unwrap();
+    edition(&from, "Enabled verse");
+    let disabled = from.bible_directory.join("OFF.sqlite3");
+    let db = Connection::open(disabled).unwrap();
+    db.execute_batch(BIBLE_SCHEMA).unwrap();
+    db.execute("INSERT INTO translations VALUES ('OFF', 'Disabled')", [])
+        .unwrap();
+    drop(db);
+
+    let media = root.join("Original");
+    let loose = root.join("Loose.wav");
+    fs::create_dir_all(media.join("nested")).unwrap();
+    let music = media.join("nested/song.mp3");
+    fs::write(&music, "Song").unwrap();
+    fs::write(media.join("extra.mp4"), "Extra file").unwrap();
+    fs::write(&loose, "Loose file").unwrap();
+    let mut project = empty();
+    project["displayId"] = json!("Audience:0:0");
+    project["sources"] = json!([{"id":media,"path":media,"name":"Original"}]);
+    project["playlists"] = json!([{"id":"service","title":"Sunday","kind":"playlist","children":[
+        {"id":"nested","title":"Opening","kind":"playlist","children":[{"id":"cue","title":"Song","kind":"audio","path":music}]},
+        {"id":"loose","title":"Loose","kind":"audio","path":loose}
+    ]}]);
+    {
+        let db = from.db().unwrap();
+        db.execute(
+            "UPDATE workspace SET name = 'Sunday', project = ?1 WHERE id = 1",
+            [project.to_string()],
+        )
+        .unwrap();
+        db.execute("INSERT INTO playback_preferences VALUES (1, 1)", [])
+            .unwrap();
+        db.execute("INSERT INTO slide_theme_defaults VALUES (1, 'text', 'forest') ON CONFLICT DO UPDATE SET theme = 'forest'", []).unwrap();
+        bible_settings::BiblePreferences::write(&db, 1, vec!["EN".into()], Some("EN".into()))
+            .unwrap();
+    }
+    to.db()
+        .unwrap()
+        .execute("UPDATE workspace SET name = 'Existing' WHERE id = 1", [])
+        .unwrap();
+
+    let packed = root.join("packed.lhworkspace");
+    let references = root.join("refs.lhworkspace");
+    portable::write(&from, project.clone(), 1, true, &packed).unwrap();
+    portable::write(&from, project, 1, false, &references).unwrap();
+    let (mut zip, portable::Import::Complete(index)) = portable::open(&packed).unwrap() else {
+        panic!("Expected packed workspace")
+    };
+    assert!(zip.index_for_name("bibles/EN.sqlite3").is_some());
+    assert!(zip.index_for_name("bibles/OFF.sqlite3").is_none());
+    let mut index_text = String::new();
+    zip.by_name(INDEX)
+        .unwrap()
+        .read_to_string(&mut index_text)
+        .unwrap();
+    assert!(!index_text.contains(root.to_str().unwrap()));
+
+    fs::remove_dir_all(&media).unwrap();
+    portable::restore(&to, &mut zip, index, "Packed import").unwrap();
+    assert_eq!(to.project().unwrap().unwrap(), empty());
+    assert!(!to.load_fade().unwrap());
+    assert!(to.bible_directory.join("EN.sqlite3").is_file());
+    assert!(!to.bible_directory.join("OFF.sqlite3").exists());
+    {
+        let db = to.db().unwrap();
+        workspaces::select(&db, 2).unwrap();
+        let theme: String = db
+            .query_row(
+                "SELECT theme FROM slide_theme_defaults WHERE workspace_id=2 AND kind='text'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(theme, "forest");
+    }
+    let project = to.project().unwrap().unwrap();
+    let dest = portable::media_directory(&to, 2).join("media");
+    assert_eq!(project["displayId"], "Audience:0:0");
+    assert_eq!(
+        Path::new(project["sources"][0]["path"].as_str().unwrap()),
+        dest.join("Original")
+    );
+    assert_eq!(
+        fs::read(dest.join("Original/extra.mp4")).unwrap(),
+        b"Extra file"
+    );
+    assert_eq!(
+        fs::read(
+            project["playlists"][0]["children"][0]["children"][0]["path"]
+                .as_str()
+                .unwrap()
+        )
+        .unwrap(),
+        b"Song"
+    );
+    assert_eq!(
+        fs::read(
+            project["playlists"][0]["children"][1]["path"]
+                .as_str()
+                .unwrap()
+        )
+        .unwrap(),
+        b"Loose file"
+    );
+    assert!(to.load_fade().unwrap());
+
+    let (mut zip, portable::Import::Complete(index)) = portable::open(&references).unwrap() else {
+        panic!("Expected reference workspace")
+    };
+    portable::restore(&to, &mut zip, index, "Links import").unwrap();
+    assert_eq!(workspaces::current_id(&*to.db().unwrap()).unwrap(), Some(2));
+    workspaces::select(&*to.db().unwrap(), 3).unwrap();
+    let project = to.project().unwrap().unwrap();
+    assert_eq!(project["sources"], json!([]));
+    assert_eq!(
+        project["playlists"][0]["children"][0]["children"],
+        json!([])
+    );
+    assert_eq!(project["playlists"][0]["children"][1]["path"], json!(loose));
 }

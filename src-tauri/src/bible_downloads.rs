@@ -1,7 +1,7 @@
 use super::{
     bible_settings::{
-        catalog, language_folder, read_preferences, settings, shared_subfolder, validate_editions,
-        BibleSettings,
+        catalog, enable_installed, language_folder, read_preferences, settings, shared_subfolder,
+        validate_editions, BibleSettings,
     },
     message, open_bible_file, studio_only, valid_translation_id, CommandResult, Library,
 };
@@ -186,10 +186,62 @@ pub async fn download_bible(
     id: String,
 ) -> CommandResult<BibleSettings> {
     studio_only(&window)?;
+    let workspace_id = super::workspaces::current_id(&*library.db()?)?;
     install(&library, &client()?, &revision, &id, |progress| {
         let _ = window.emit("bible-download-progress", progress);
     })
-    .await
+    .await?;
+    let db = library.db()?;
+    let installed = catalog(&library, &db)?;
+    if super::workspaces::current_id(&db)? == workspace_id {
+        enable_installed(&db, installed, &[id])
+    } else {
+        Ok(settings(installed, &read_preferences(&db)?))
+    }
+}
+
+pub(super) async fn download_missing(
+    library: &Library,
+    ids: &[String],
+    required: bool,
+) -> CommandResult<()> {
+    if ids.is_empty() {
+        return Ok(());
+    }
+    let client = if required {
+        client()?
+    } else {
+        Client::builder()
+            .user_agent("Lighthouse-Media-Center")
+            .https_only(true)
+            .redirect(reqwest::redirect::Policy::none())
+            .timeout(Duration::from_secs(3))
+            .build()
+            .map_err(message)?
+    };
+    let catalog = load_catalog(&client).await?;
+    for id in ids {
+        let edition = catalog
+            .translations
+            .iter()
+            .find(|edition| edition.id == *id);
+        match edition {
+            Some(edition) => {
+                let result =
+                    install_edition(library, &client, &catalog.revision, edition, |_| {}).await;
+                if required {
+                    result?;
+                }
+            }
+            None if required => {
+                return Err(format!(
+                    "Bible edition {id} is not available in the catalog."
+                ))
+            }
+            None => (),
+        }
+    }
+    Ok(())
 }
 
 async fn install(
@@ -204,6 +256,17 @@ async fn install(
         .into_iter()
         .find(|edition| edition.id == id)
         .ok_or("The requested edition is unavailable.")?;
+    install_edition(library, client, revision, &edition, on_progress).await
+}
+
+async fn install_edition(
+    library: &Library,
+    client: &Client,
+    revision: &str,
+    edition: &CatalogEdition,
+    on_progress: impl Fn(DownloadProgress<'_>),
+) -> CommandResult<BibleSettings> {
+    let id = edition.id.as_str();
     {
         let db = library.db()?;
         let installed = catalog(library, &db)?;
@@ -243,7 +306,7 @@ async fn install(
         return Err("The download did not match the Bible catalog.".into());
     }
     temporary.as_file().sync_all().map_err(message)?;
-    validate_download(temporary.path(), &edition)?;
+    validate_download(temporary.path(), edition)?;
 
     // Serialize the final duplicate check and install with local imports.
     let db = library.db()?;

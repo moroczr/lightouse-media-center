@@ -67,8 +67,8 @@ pub fn load_slide_settings(
     let db = library.db()?;
     let default_themes = db
         .query_row(
-            "SELECT (SELECT theme FROM slide_theme_defaults WHERE kind = 'text'),
-                    (SELECT theme FROM slide_theme_defaults WHERE kind = 'scripture')",
+            "SELECT (SELECT theme FROM slide_theme_defaults WHERE kind = 'text' AND workspace_id = (SELECT workspace_id FROM workspace_selection)),
+                    (SELECT theme FROM slide_theme_defaults WHERE kind = 'scripture' AND workspace_id = (SELECT workspace_id FROM workspace_selection))",
             [],
             |row| {
                 Ok(SlideDefaults {
@@ -79,7 +79,7 @@ pub fn load_slide_settings(
         )
         .map_err(message)?;
     let mut statement = db
-        .prepare("SELECT id, name, mime, data FROM slide_backgrounds ORDER BY id")
+        .prepare("SELECT id, name, mime, data FROM slide_backgrounds WHERE workspace_id = (SELECT workspace_id FROM workspace_selection) ORDER BY id")
         .map_err(message)?;
     let backgrounds = statement
         .query_map([], |row| {
@@ -118,7 +118,7 @@ pub fn save_default_slide_theme(
             "plain" | "twilight" | "violet" | "midnight" | "forest" | "ember" | "slate"
         ) || db
             .query_row(
-                "SELECT EXISTS(SELECT 1 FROM slide_backgrounds WHERE 'image:' || id = ?1)",
+                "SELECT EXISTS(SELECT 1 FROM slide_backgrounds WHERE 'image:' || id = ?1 AND workspace_id = (SELECT workspace_id FROM workspace_selection))",
                 [&theme],
                 |row| row.get::<_, bool>(0),
             )
@@ -132,8 +132,9 @@ pub fn save_default_slide_theme(
         SlideKind::Scripture => "scripture",
     };
     db.execute(
-        "INSERT INTO slide_theme_defaults (kind, theme) VALUES (?1, ?2)
-         ON CONFLICT(kind) DO UPDATE SET theme = excluded.theme",
+        "INSERT INTO slide_theme_defaults (workspace_id, kind, theme)
+         VALUES ((SELECT workspace_id FROM workspace_selection), ?1, ?2)
+         ON CONFLICT(workspace_id, kind) DO UPDATE SET theme = excluded.theme",
         params![key, theme],
     )
     .map_err(message)?;
@@ -152,7 +153,8 @@ pub fn add_slide_background(
     library
         .db()?
         .execute(
-            "INSERT INTO slide_backgrounds (name, mime, data) VALUES (?1, ?2, ?3)",
+            "INSERT INTO slide_backgrounds (name, mime, data, workspace_id)
+             VALUES (?1, ?2, ?3, (SELECT workspace_id FROM workspace_selection))",
             params![background.name, mime, data],
         )
         .map_err(message)?;

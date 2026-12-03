@@ -51,6 +51,11 @@ def button(page, name):
 
 def rehearse(context, studio, pid, clip):
     launch = button(studio, "Launch Kiosk")
+    name = studio.get_by_role("textbox", name="Workspace name")
+    expect(name.or_(launch)).to_be_visible()
+    if name.is_visible():
+        name.fill("Test workspace")
+        button(studio, "Create").click()
     expect(launch).to_be_enabled()
     display = studio.get_by_role("combobox", name="Kiosk display")
     options = display.locator("option")

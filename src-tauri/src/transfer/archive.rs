@@ -4,7 +4,9 @@ use std::collections::{HashMap, HashSet};
 use std::fs::File;
 use std::io::{self, Read, Write};
 use tempfile::NamedTempFile;
-use zip::{write::SimpleFileOptions, CompressionMethod, ZipArchive, ZipWriter};
+use zip::ZipArchive;
+#[cfg(test)]
+use zip::{write::SimpleFileOptions, CompressionMethod, ZipWriter};
 
 pub(super) type Archive = ZipArchive<File>;
 const MAX_INDEX: u64 = 128 * 1024 * 1024;
@@ -50,6 +52,7 @@ pub(super) fn has_extension(p: &Path) -> bool {
         .is_some_and(|e| e.eq_ignore_ascii_case("lhworkspace"))
 }
 
+#[cfg(test)]
 pub(super) fn write(
     library: &Library,
     catalog: &Catalog,
@@ -94,7 +97,7 @@ pub(super) fn write(
     Ok(())
 }
 
-fn extract(zip: &mut Archive, key: &str, file: &mut impl Write) -> Result<()> {
+pub(super) fn extract(zip: &mut Archive, key: &str, file: &mut impl Write) -> Result<()> {
     let mut entry = zip.by_name(key).map_err(message)?;
     io::copy(&mut entry, file).map_err(message)?;
     file.flush().map_err(message)
@@ -112,12 +115,16 @@ fn list<'a>(project: &'a mut Value, key: &str) -> Result<&'a mut Vec<Value>> {
         .ok_or_else(|| format!("Invalid workspace {key}."))
 }
 
-fn restore_theme(db: &Connection, image: &BackgroundImage) -> Result<String> {
+pub(super) fn restore_theme(
+    db: &Connection,
+    image: &BackgroundImage,
+    workspace_id: i64,
+) -> Result<String> {
     let (mime, data) = decode_background(&image.url)?;
     let id: Option<i64> = db
         .query_row(
-            "SELECT id FROM slide_backgrounds WHERE mime=?1 AND data=?2 LIMIT 1",
-            params![mime, data],
+            "SELECT id FROM slide_backgrounds WHERE mime=?1 AND data=?2 AND workspace_id=?3 LIMIT 1",
+            params![mime, data, workspace_id],
             |r| r.get(0),
         )
         .optional()
@@ -128,8 +135,8 @@ fn restore_theme(db: &Connection, image: &BackgroundImage) -> Result<String> {
             Some(id) => id,
             None => {
                 db.execute(
-                    "INSERT INTO slide_backgrounds(name,mime,data) VALUES(?1,?2,?3)",
-                    params![image.name, mime, data],
+                    "INSERT INTO slide_backgrounds(name,mime,data,workspace_id) VALUES(?1,?2,?3,?4)",
+                    params![image.name, mime, data, workspace_id],
                 )
                 .map_err(message)?;
                 db.last_insert_rowid()
@@ -242,20 +249,32 @@ fn restore_media(
     Ok((portable, relocated))
 }
 
-pub(super) fn restore(
+fn restore_into(
     library: &Library,
     zip: &mut Archive,
     mut m: Manifest,
     mut project: Value,
     dest: &Path,
+    name: Option<&str>,
 ) -> Result<Value> {
     let mut changes = Changes::new();
     let mut db = library.db()?;
     let tx = db.transaction().map_err(message)?;
+    let id = match name {
+        Some(name) => workspaces::create(&tx, name)?,
+        None => workspaces::current_id(&tx)?.ok_or("Workspace is unavailable.")?,
+    };
+    let folder;
+    let dest = if name.is_some() {
+        folder = portable::media_directory(library, id).join("media");
+        folder.as_path()
+    } else {
+        dest
+    };
     let (portable, relocated) = restore_media(zip, &mut project, &m.sources, dest, &mut changes)?;
     let mut theme_ids = HashMap::new();
     for (key, image) in &m.backgrounds {
-        theme_ids.insert(key.clone(), restore_theme(&tx, image)?);
+        theme_ids.insert(key.clone(), restore_theme(&tx, image, id)?);
     }
     let lists = list(&mut project, "playlists")?;
     for existing in lists.iter_mut() {
@@ -337,7 +356,15 @@ pub(super) fn restore(
         }
     }
     let installed = bible_settings::catalog(library, &tx)?;
+    let enabled = m.bibles.iter().map(|b| b.id.clone()).collect();
     for b in m.bibles {
+        if name.is_some()
+            && installed
+                .iter()
+                .any(|e| e.translation.id.eq_ignore_ascii_case(&b.id))
+        {
+            continue;
+        }
         let id = installed
             .iter()
             .find(|e| e.translation.id.eq_ignore_ascii_case(&b.id))
@@ -371,9 +398,38 @@ pub(super) fn restore(
         )
         .map_err(message)?;
     }
-    tx.execute("INSERT INTO workspace VALUES (1,?1) ON CONFLICT(id) DO UPDATE SET project=excluded.project",[project.to_string()]).map_err(message)?;
+    if name.is_some() {
+        bible_settings::BiblePreferences::write(&tx, id, enabled, None)?;
+    }
+    tx.execute(
+        "UPDATE workspace SET project = ?1 WHERE id = ?2",
+        params![project.to_string(), id],
+    )
+    .map_err(message)?;
     changes.install()?;
     tx.commit().map_err(message)?;
     changes.finish();
     Ok(project)
+}
+
+pub(super) fn restore_legacy(
+    library: &Library,
+    zip: &mut Archive,
+    manifest: Manifest,
+    name: &str,
+) -> Result<()> {
+    let empty = serde_json::from_str(workspaces::EMPTY_PROJECT).map_err(message)?;
+    restore_into(library, zip, manifest, empty, Path::new(""), Some(name))?;
+    Ok(())
+}
+
+#[cfg(test)]
+pub(super) fn restore(
+    library: &Library,
+    zip: &mut Archive,
+    manifest: Manifest,
+    project: Value,
+    dest: &Path,
+) -> Result<Value> {
+    restore_into(library, zip, manifest, project, dest, None)
 }

@@ -5,7 +5,7 @@ import type { TextSlide } from '../shared/model'
 
 function splitSlides(text: string) {
   return text.replace(/\r\n?/g, '\n')
-    .split(/\/\/[^\S\n]*(?:\n|$)/)
+    .split(/\n(?:[^\S\n]*\n)+/)
     .map(slide => slide.trim())
     .filter(Boolean)
 }
@@ -56,7 +56,7 @@ export function TextSlideImport({ folder, onSave, onCancel }: {
         <input type="file" accept=".txt,text/plain" aria-describedby="slide-import-format"
           onChange={event => void readFile(event.currentTarget)} />
       </label>
-      <p id="slide-import-format">{t('End a line with // or put // on its own line to start a new slide.')}</p>
+      <p id="slide-import-format">{t('Leave a blank line between slides.')}</p>
       <label>
         {t('Presentation name')}
         <input value={name} required onChange={event => setName(event.target.value)} />

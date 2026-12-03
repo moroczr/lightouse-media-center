@@ -102,8 +102,8 @@ export async function loadProject(): Promise<Project | null> {
   return { ...project, playlists: await Promise.all(project.playlists.map(updateScriptureTitles)) }
 }
 
-export function saveProject(project: Project): Promise<void> {
-  if (desktop) return invoke('save_project', { project })
+export function saveProject(project: Project, workspaceId?: number): Promise<void> {
+  if (desktop) return invoke('save_project', { project, workspaceId })
   localStorage.setItem(projectKey, JSON.stringify(project))
   return Promise.resolve()
 }
@@ -175,6 +175,7 @@ export async function listenStage(callback: (stage: Stage) => void) {
         ...browserStage,
         position: report.position,
         duration: report.duration,
+        ended: browserStage.ended || (browserStage.playing && report.ended && !report.error),
         playing: browserStage.playing && !report.ended && !report.error,
         error: report.error ?? browserStage.error,
       })
@@ -254,7 +255,10 @@ export async function controlPlayback(revision: number, action: PlaybackAction) 
       next.fade = action.enabled
       break
   }
-  if (!changesOutput) next.playbackRevision++
+  if (!changesOutput) {
+    next.ended = false
+    next.playbackRevision++
+  }
   if (position !== undefined) {
     next.position = Math.max(0, Math.min(position, next.duration))
     next.seek = { revision: next.playbackRevision, position: next.position }

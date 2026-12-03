@@ -14,14 +14,17 @@ use tauri_plugin_dialog::DialogExt;
 #[derive(Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct BiblePreferences {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     disabled_ids: Vec<String>,
-    default_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    enabled_ids: Option<Vec<String>>,
+    pub(super) default_id: Option<String>,
 }
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct BibleSettings {
-    databases: Vec<BibleDatabase>,
+    pub(super) databases: Vec<BibleDatabase>,
     pub(super) default_id: Option<String>,
 }
 
@@ -31,7 +34,7 @@ pub(super) struct BibleDatabase {
     #[serde(flatten)]
     pub(super) translation: Translation,
     file_name: Option<String>,
-    enabled: bool,
+    pub(super) enabled: bool,
 }
 
 #[derive(Deserialize)]
@@ -381,7 +384,7 @@ pub(super) fn catalog(library: &Library, db: &Connection) -> CommandResult<Vec<B
 pub(super) fn read_preferences(db: &Connection) -> CommandResult<BiblePreferences> {
     let saved: Option<String> = db
         .query_row(
-            "SELECT preferences FROM bible_preferences WHERE id = 1",
+            "SELECT preferences FROM bible_preferences WHERE id = (SELECT workspace_id FROM workspace_selection)",
             [],
             |row| row.get(0),
         )
@@ -391,6 +394,7 @@ pub(super) fn read_preferences(db: &Connection) -> CommandResult<BiblePreference
         Some(json) => serde_json::from_str(&json).map_err(message),
         None => Ok(BiblePreferences {
             disabled_ids: Vec::new(),
+            enabled_ids: None,
             default_id: Some("WEBP".into()),
         }),
     }
@@ -401,8 +405,16 @@ pub(super) fn settings(
     preferences: &BiblePreferences,
 ) -> BibleSettings {
     let disabled: HashSet<_> = preferences.disabled_ids.iter().collect();
+    let enabled = preferences.enabled_ids.as_ref().map(|ids| {
+        ids.iter()
+            .map(|id| id.to_ascii_lowercase())
+            .collect::<HashSet<_>>()
+    });
     for item in &mut databases {
-        item.enabled = !disabled.contains(&item.translation.id);
+        item.enabled = match &enabled {
+            Some(ids) => ids.contains(&item.translation.id.to_ascii_lowercase()),
+            None => !disabled.contains(&item.translation.id),
+        };
     }
     let default_id = databases
         .iter()
@@ -443,24 +455,60 @@ fn write_preferences(
     persist_preferences(&db, settings(catalog(library, &db)?, &preferences))
 }
 
-fn persist_preferences(db: &Connection, settings: BibleSettings) -> CommandResult<BibleSettings> {
-    let preferences = BiblePreferences {
-        disabled_ids: settings
-            .databases
-            .iter()
-            .filter(|item| !item.enabled)
-            .map(|item| item.translation.id.clone())
-            .collect(),
-        default_id: settings.default_id.clone(),
-    };
-    let json = serde_json::to_string(&preferences).map_err(message)?;
-    db.execute(
-        "INSERT INTO bible_preferences VALUES (1, ?1)
-        ON CONFLICT(id) DO UPDATE SET preferences = excluded.preferences",
-        [json],
-    )
-    .map_err(message)?;
+impl BiblePreferences {
+    pub(super) fn write(
+        db: &Connection,
+        workspace_id: i64,
+        enabled_ids: Vec<String>,
+        default_id: Option<String>,
+    ) -> CommandResult<()> {
+        let json = serde_json::to_string(&Self {
+            disabled_ids: vec![],
+            enabled_ids: Some(enabled_ids),
+            default_id,
+        })
+        .map_err(message)?;
+        db.execute(
+            "INSERT INTO bible_preferences VALUES (?1, ?2)
+             ON CONFLICT(id) DO UPDATE SET preferences = excluded.preferences",
+            params![workspace_id, json],
+        )
+        .map_err(message)?;
+        Ok(())
+    }
+}
+
+pub(super) fn persist_preferences(
+    db: &Connection,
+    settings: BibleSettings,
+) -> CommandResult<BibleSettings> {
+    if let Some(id) = super::workspaces::current_id(db)? {
+        BiblePreferences::write(
+            db,
+            id,
+            settings
+                .databases
+                .iter()
+                .filter(|item| item.enabled)
+                .map(|item| item.translation.id.clone())
+                .collect(),
+            settings.default_id.clone(),
+        )?;
+    }
     Ok(settings)
+}
+
+pub(super) fn enable_installed(
+    db: &Connection,
+    installed: Vec<BibleDatabase>,
+    ids: &[String],
+) -> CommandResult<BibleSettings> {
+    let mut preferences = read_preferences(db)?;
+    if let Some(enabled) = &mut preferences.enabled_ids {
+        enabled.extend_from_slice(ids);
+    }
+    preferences.disabled_ids.retain(|id| !ids.contains(id));
+    persist_preferences(db, settings(installed, &preferences))
 }
 
 #[tauri::command]
@@ -490,6 +538,33 @@ fn remove_translation(library: &Library, id: &str) -> CommandResult<BibleSetting
         return Ok(settings(installed, &preferences));
     };
     let id = installed.remove(index).translation.id;
+    let mut statement = transaction
+        .prepare(
+            "SELECT workspace.name, bible_preferences.preferences FROM workspace
+         JOIN bible_preferences USING (id)
+         WHERE workspace.id <> (SELECT workspace_id FROM workspace_selection)
+           AND workspace.name IS NOT NULL",
+        )
+        .map_err(message)?;
+    let other_workspaces = statement
+        .query_map([], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+        })
+        .map_err(message)?;
+    for item in other_workspaces {
+        let (name, json) = item.map_err(message)?;
+        let preferences: BiblePreferences = serde_json::from_str(&json).map_err(message)?;
+        if preferences
+            .enabled_ids
+            .as_ref()
+            .is_some_and(|ids| ids.iter().any(|enabled| enabled.eq_ignore_ascii_case(&id)))
+        {
+            return Err(format!(
+                "This translation is enabled in the workspace “{name}”."
+            ));
+        }
+    }
+    drop(statement);
 
     // Resolve local copies from the installed catalog, including pre-download imports.
     let mut paths = Vec::new();
@@ -744,6 +819,7 @@ fn import_file(library: &Library, source: &Path) -> CommandResult<BibleSettings>
     if editions.is_empty() {
         return Err("All Bible editions in this file are already available.".into());
     }
+    let ids: Vec<_> = editions.iter().map(|edition| edition.id.clone()).collect();
     for edition in editions {
         transaction
             .execute(
@@ -756,10 +832,7 @@ fn import_file(library: &Library, source: &Path) -> CommandResult<BibleSettings>
     }
     let moved = pending.persist_noclobber(&path).map_err(message)?;
     let result = (|| {
-        let updated = settings(
-            catalog(library, &transaction)?,
-            &read_preferences(&transaction)?,
-        );
+        let updated = enable_installed(&transaction, catalog(library, &transaction)?, &ids)?;
         transaction.commit().map_err(message)?;
         Ok(updated)
     })();
@@ -938,6 +1011,7 @@ mod tests {
             &library,
             BiblePreferences {
                 disabled_ids: vec!["WEBP".into()],
+                enabled_ids: None,
                 default_id: Some("HU".into()),
             },
         )
