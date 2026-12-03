@@ -124,17 +124,24 @@ def rehearse(context, studio, pid, clip):
     # Find its native window first, then address its controls by that handle.
     desktop = Desktop(backend="win32")
     dialog = desktop.window(process=pid, class_name="#32770", title="Open a media file")
+    dialog.wait("visible", timeout=15)
+    picker = Desktop(backend="uia").window(handle=dialog.handle)
+    filename = picker.child_window(title="File name:", control_type="Edit").wrapper_object()
+    # Replace the edit selection so the shell receives its normal change notification.
+    native_edit = desktop.window(handle=filename.handle).wrapper_object()
+    native_edit.set_edit_text(str(clip))
+    assert native_edit.window_text() == str(clip), native_edit.window_text()
+    picker.child_window(auto_id="1", control_type="Button").invoke()
     try:
-        dialog.wait("visible", timeout=15)
+        dialog.wait_not("visible", timeout=15)
     except Exception:
         print("Visible Studio windows:", [
             (w.class_name(), w.window_text()) for w in desktop.windows(process=pid)
         ], flush=True)
+        for w in desktop.windows(process=pid, class_name="#32770"):
+            print("Dialog controls:", [(c.class_name(), c.window_text()) for c in w.descendants()
+                                       if c.window_text()], flush=True)
         raise
-    picker = Desktop(backend="uia").window(handle=dialog.handle)
-    filename = picker.child_window(title="File name:", control_type="Edit")
-    filename.set_edit_text(str(clip))
-    dialog.child_window(control_id=1, class_name="Button").click()
     button(studio, f"Send {clip.name} to Kiosk").click()
     kiosk.wait_for_function("""() => {
         const v = document.querySelector('video');
