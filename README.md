@@ -21,6 +21,10 @@ Pushes to `main` and pull requests build the desktop app and run the frontend an
 
 To publish a release, push a tag matching the version in `src-tauri/tauri.conf.json` (for example, `v0.1.0` for version `0.1.0`). Once the tagged commit passes the same checks, GitHub Releases publishes the Windows x64 installer and a zipped macOS app for Intel and Apple silicon.
 
+Studio checks for a newer stable GitHub release at startup. Choose **Install and restart** to download and verify the update. **Skip this version** remembers your choice across workspaces and launches. Automatic prompts resume when a newer release is available. To install a skipped release, choose **Check for Updates…** from the **Lighthouse Media Center** menu on macOS or the **Help** menu in Studio on Windows. An offline launch opens Studio as usual.
+
+Release builds also publish a signed updater package for each platform and a `latest.json` manifest. Before publishing the first updater-enabled release, set the repository Actions secret `TAURI_SIGNING_PRIVATE_KEY` to the contents of the private key matching `plugins.updater.pubkey` in `src-tauri/tauri.conf.json`. The current release key uses an empty password. Keep a secure backup of that key for future releases. Users on an older build need to install an updater-enabled release manually once.
+
 ## Present
 
 On macOS, use **Command (⌘)** for each **Ctrl** shortcut below.

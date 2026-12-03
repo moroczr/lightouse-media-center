@@ -12,6 +12,8 @@ jobs:
     uses: ./.github/workflows/ci.yml
     with:
       release: true
+    secrets:
+      TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
 
   publish:
     needs: packages
@@ -27,13 +29,26 @@ jobs:
         with:
           name: release-macOS
           path: packages/macos
-      - name: Publish both packages to GitHub Releases
+      - name: Publish packages and update manifest to GitHub Releases
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           TAG: ${{ github.ref_name }}
         run: |
-          assets=(packages/windows/*-setup.exe packages/macos/Lighthouse-Media-Center-macOS-universal.zip)
+          win=packages/windows/Lighthouse-Media-Center-Windows-x64-setup.exe
+          mac=packages/macos/Lighthouse-Media-Center-macOS-universal.app.tar.gz
+          base="https://github.com/$GH_REPO/releases/download/$TAG"
+          test -s "$win.sig"
+          test -s "$mac.sig"
+          jq -n --arg version "${TAG#v}" \
+            --arg winUrl "$base/${win##*/}" --arg winSig "$(cat "$win.sig")" \
+            --arg macUrl "$base/${mac##*/}" --arg macSig "$(cat "$mac.sig")" \
+            '{version: $version, platforms: {
+              "windows-x86_64": {url: $winUrl, signature: $winSig},
+              "darwin-x86_64": {url: $macUrl, signature: $macSig},
+              "darwin-aarch64": {url: $macUrl, signature: $macSig}
+            }}' > latest.json
+          assets=("$win" "$mac" packages/macos/Lighthouse-Media-Center-macOS-universal.zip latest.json)
           for asset in "${assets[@]}"; do test -s "$asset"; done
           if [[ "$(gh release view "$TAG" --json isDraft --jq .isDraft 2>/dev/null)" == true ]]; then
             gh release upload "$TAG" "${assets[@]}" --clobber

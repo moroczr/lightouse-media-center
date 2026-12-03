@@ -30,6 +30,13 @@
       }
     }
   },
+  "plugins": {
+    "updater": {
+      "endpoints": ["https://github.com/moroczr/lightouse-media-center/releases/latest/download/latest.json"],
+      "requireSignedVersion": true,
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDU5MjQ2MDE1QkY0NThERTEKUldUaGpVVy9GV0FrV1gxUjU1Y0xycHdHYWlVeFVZajd1NWczMTdVcE1odUhNZFFZWjFaUkd6eWcK"
+    }
+  },
   "bundle": {
     "active": true,
     "targets": "all",

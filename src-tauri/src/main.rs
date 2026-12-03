@@ -2,6 +2,7 @@
 
 mod library;
 mod presentation;
+mod update_menu;
 
 use library::Library;
 use presentation::Presentation;
@@ -27,7 +28,10 @@ fn release_media_shortcut() {
 fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_process::init())
         .setup(|app| {
+            update_menu::setup(app)?;
             #[cfg(target_os = "macos")]
             release_media_shortcut();
             let directory = app.path().app_data_dir()?;
@@ -40,6 +44,8 @@ fn main() {
         })
         .on_window_event(presentation::window_event)
         .invoke_handler(tauri::generate_handler![
+            update_menu::enable_update_menu,
+            update_menu::update_manifest_missing,
             library::transfer::close_workspace_preview,
             library::transfer::workspace_preview,
             library::transfer::workspace_export,

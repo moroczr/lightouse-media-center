@@ -1,0 +1,12 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "studio-updates",
+  "description": "Check for updates, install a signed release, and restart Studio.",
+  "windows": ["studio"],
+  "permissions": [
+    "updater:allow-check",
+    "updater:allow-download-and-install",
+    "core:resources:allow-close",
+    "process:allow-restart"
+  ]
+}

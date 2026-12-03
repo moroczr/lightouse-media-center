@@ -6,6 +6,9 @@ on:
   pull_request:
   workflow_dispatch:
   workflow_call:
+    secrets:
+      TAURI_SIGNING_PRIVATE_KEY:
+        required: false
     inputs:
       release:
         type: boolean
@@ -25,10 +28,8 @@ jobs:
         include:
           - platform: Windows
             runner: windows-2025
-            asset: src-tauri/target/release/bundle/nsis/*-setup.exe
           - platform: macOS
             runner: macos-15
-            asset: Lighthouse-Media-Center-macOS-universal.zip
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -51,15 +52,27 @@ jobs:
 
       - name: Build Windows installer
         if: runner.os == 'Windows'
-        run: npm run tauri build -- --bundles nsis
+        shell: bash
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ inputs.release && secrets.TAURI_SIGNING_PRIVATE_KEY || '' }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ''
+        run: |
+          config=()
+          if [[ "${{ inputs.release }}" == "true" ]]; then
+            config=(--config src-tauri/tauri.release.conf.json)
+          fi
+          npm run tauri build -- --bundles nsis "${config[@]}"
       - name: Build macOS app
         if: runner.os == 'macOS' && !inputs.release
         run: npm run tauri build -- --bundles app
       - name: Build universal macOS app
         if: runner.os == 'macOS' && inputs.release
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ''
         run: |
           rustup target add aarch64-apple-darwin x86_64-apple-darwin
-          npm run tauri build -- --target universal-apple-darwin --bundles app
+          npm run tauri build -- --target universal-apple-darwin --bundles app --config src-tauri/tauri.release.conf.json
           app="src-tauri/target/universal-apple-darwin/release/bundle/macos/Lighthouse Media Center.app"
           lipo "$app/Contents/MacOS/lighthouse-media-center" -verify_arch arm64 x86_64
           ditto -c -k --sequesterRsrc --keepParent "$app" Lighthouse-Media-Center-macOS-universal.zip
@@ -91,11 +104,29 @@ jobs:
           path: windows-presentation-trace.zip
           if-no-files-found: ignore
 
+      - name: Collect signed release packages
+        if: inputs.release
+        shell: bash
+        run: |
+          mkdir -p packages
+          if [[ "$RUNNER_OS" == "Windows" ]]; then
+            assets=(src-tauri/target/release/bundle/nsis/*-setup.exe)
+            name=Lighthouse-Media-Center-Windows-x64-setup.exe
+          else
+            assets=(src-tauri/target/universal-apple-darwin/release/bundle/macos/*.app.tar.gz)
+            name=Lighthouse-Media-Center-macOS-universal.app.tar.gz
+            cp Lighthouse-Media-Center-macOS-universal.zip packages/
+          fi
+          test "${#assets[@]}" -eq 1
+          test -s "${assets[0]}.sig"
+          cp "${assets[0]}" "packages/$name"
+          cp "${assets[0]}.sig" "packages/$name.sig"
+
       - name: Upload release package
         if: inputs.release
         uses: actions/upload-artifact@v4
         with:
           name: release-${{ matrix.platform }}
-          path: ${{ matrix.asset }}
+          path: packages/
           if-no-files-found: error
           overwrite: true
