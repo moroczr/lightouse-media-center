@@ -1,5 +1,6 @@
 """Exercise the installed app on a disposable Windows desktop."""
 
+from contextlib import ExitStack, contextmanager
 import json
 import os
 from pathlib import Path
@@ -10,6 +11,7 @@ import tempfile
 import time
 from urllib.error import URLError
 from urllib.request import urlopen
+import winreg
 
 import imageio_ffmpeg
 import win32api
@@ -30,19 +32,43 @@ def create_clip(folder):
     return clip
 
 
+@contextmanager
+def webview_policy(executable, setting, value):
+    path = rf"SOFTWARE\Policies\Microsoft\Edge\WebView2\{setting}"
+    access = winreg.KEY_QUERY_VALUE | winreg.KEY_SET_VALUE | winreg.KEY_WOW64_64KEY
+    with winreg.CreateKeyEx(winreg.HKEY_LOCAL_MACHINE, path, 0, access) as key:
+        name = executable.name
+        try:
+            previous = winreg.QueryValueEx(key, name)
+        except FileNotFoundError:
+            previous = None
+        winreg.SetValueEx(key, name, 0, winreg.REG_SZ, value)
+        try:
+            yield
+        finally:
+            if previous is None:
+                winreg.DeleteValue(key, name)
+            else:
+                data, kind = previous
+                winreg.SetValueEx(key, name, 0, kind, data)
+
+
 def wait_for_webview(app, endpoint):
     deadline = time.monotonic() + 45
+    last_result = "no reply"
     while time.monotonic() < deadline:
         if app.poll() is not None:
             raise RuntimeError(f"Studio exited during startup with code {app.returncode}")
         try:
             with urlopen(f"{endpoint}/json/list", timeout=1) as response:
-                if any(t["type"] == "page" for t in json.load(response)):
+                targets = json.load(response)
+                if any(target["type"] == "page" for target in targets):
                     return
-        except (URLError, TimeoutError):
-            pass
+                last_result = f"endpoint responded with {len(targets)} targets and no page"
+        except (URLError, TimeoutError) as error:
+            last_result = str(error)
         time.sleep(0.25)
-    raise TimeoutError("Studio did not expose a WebView2 page within 45 seconds")
+    raise TimeoutError(f"Studio did not expose a WebView2 page at {endpoint} within 45 seconds ({last_result})")
 
 
 def button(page, name):
@@ -125,15 +151,26 @@ def rehearse(context, studio, pid, clip):
 
 
 def run(executable):
-    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as temp, sync_playwright() as pw:
+    with (
+        tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as temp,
+        sync_playwright() as pw,
+        ExitStack() as policies,
+    ):
         folder = Path(temp)
         clip = create_clip(folder)
         with socket.socket() as available:
             available.bind(("127.0.0.1", 0))
             port = available.getsockname()[1]
         endpoint = f"http://127.0.0.1:{port}"
-        env = {**os.environ, "WEBVIEW2_USER_DATA_FOLDER": str(folder / "webview"),
-               "WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS": f"--remote-debugging-port={port}"}
+        profile = str(folder / "webview")
+        arguments = f"--remote-debugging-port={port} --remote-debugging-address=127.0.0.1"
+        env = os.environ.copy()
+        if env.get("RUNNER_ENVIRONMENT") == "github-hosted":
+            # WebView2 150+ ignores environment overrides in elevated host apps.
+            policies.enter_context(webview_policy(executable, "UserDataFolder", profile))
+            policies.enter_context(webview_policy(executable, "AdditionalBrowserArguments", arguments))
+        else:
+            env.update(WEBVIEW2_USER_DATA_FOLDER=profile, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=arguments)
         app = subprocess.Popen([str(executable)], env=env)
         try:
             wait_for_webview(app, endpoint)
