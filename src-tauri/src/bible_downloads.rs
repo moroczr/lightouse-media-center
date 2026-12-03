@@ -364,23 +364,19 @@ mod tests {
             let app = directory.path().join("app");
             let library = Library::open(&app, shared.clone()).unwrap();
             let client = client().unwrap();
-            let catalog = load_catalog(&client).await.unwrap();
-            let remote = catalog
-                .translations
-                .first()
-                .expect("at least one published edition");
-            let installed = install(&library, &client, &catalog.revision, &remote.id, |_| {})
+            // Exercise the real download against an immutable verse-database fixture.
+            let revision = "35a808482d40ff14a00b7a853c2f75b66f78e2c7";
+            let id = "H_Masznyik";
+            let installed = install(&library, &client, revision, id, |_| {})
                 .await
                 .unwrap();
-            assert_eq!(installed.default_id.as_deref(), Some(remote.id.as_str()));
-            assert!(shared.join(&remote.path).is_file());
+            assert_eq!(installed.default_id.as_deref(), Some(id));
+            assert!(shared.join("hu/H_Masznyik.sqlite3").is_file());
             assert!(!app.join("bibles").exists());
             drop(library);
             let library = Library::open(&app, shared).unwrap();
-            let db = library.open_bible(&remote.id).unwrap();
-            assert!(!super::super::read_books(&db, &remote.id)
-                .unwrap()
-                .is_empty());
+            let db = library.open_bible(id).unwrap();
+            assert!(!super::super::read_books(&db, id).unwrap().is_empty());
         });
     }
 }
