@@ -19,7 +19,7 @@ To package the app on the current platform, run `npm run tauri build`. On macOS,
 
 Pushes to `main` and pull requests build the desktop app and run the frontend and Rust tests on Windows and macOS. Windows also installs the generated setup executable and exercises Studio and Kiosk.
 
-To publish a release, push a tag matching the version in `src-tauri/tauri.conf.json` (for example, `v0.1.0` for version `0.1.0`). Once the tagged commit passes the same checks, GitHub Releases publishes the Windows x64 installer and a zipped macOS app for Intel and Apple silicon.
+To publish a release, set the version in `src-tauri/tauri.conf.json` and choose **Run workflow** under **Actions → Publish desktop release**. Select the branch containing the version you want to publish. After the build and tests pass, the workflow tags that commit (for example, `v0.1.0` for version `0.1.0`) and publishes the Windows x64 installer and a zipped macOS app for Intel and Apple silicon in GitHub Releases. Pushing a matching version tag also starts the workflow.
 
 Studio checks for a newer stable GitHub release at startup. Choose **Install and restart** to download and verify the update. **Skip this version** remembers your choice across workspaces and launches. Automatic prompts resume when a newer release is available. To install a skipped release, choose **Check for Updates…** from the **Lighthouse Media Center** menu on macOS or the **Help** menu in Studio on Windows. An offline launch opens Studio as usual.
 

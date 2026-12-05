@@ -3,6 +3,7 @@ name: Publish desktop release
 on:
   push:
     tags: ['v[0-9]+.[0-9]+.[0-9]+']
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -21,6 +22,8 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v4
+        if: github.event_name == 'workflow_dispatch'
       - uses: actions/download-artifact@v4
         with:
           name: release-Windows
@@ -30,11 +33,15 @@ jobs:
           name: release-macOS
           path: packages/macos
       - name: Publish packages and update manifest to GitHub Releases
+        shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           TAG: ${{ github.ref_name }}
         run: |
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+            TAG="v$(jq -er .version src-tauri/tauri.conf.json)"
+          fi
           win=packages/windows/Lighthouse-Media-Center-Windows-x64-setup.exe
           mac=packages/macos/Lighthouse-Media-Center-macOS-universal.app.tar.gz
           base="https://github.com/$GH_REPO/releases/download/$TAG"
@@ -50,6 +57,18 @@ jobs:
             }}' > latest.json
           assets=("$win" "$mac" packages/macos/Lighthouse-Media-Center-macOS-universal.zip latest.json)
           for asset in "${assets[@]}"; do test -s "$asset"; done
+
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+            ref="refs/tags/$TAG"
+            tag_sha=$(git ls-remote --tags origin "$ref" "$ref^{}" | awk 'END { print $1 }')
+            if [[ -z "$tag_sha" ]]; then
+              git push origin "$GITHUB_SHA:$ref"
+            elif [[ "$tag_sha" != "$GITHUB_SHA" ]]; then
+              echo "::error::Tag $TAG already points to a different commit"
+              exit 1
+            fi
+          fi
+
           if [[ "$(gh release view "$TAG" --json isDraft --jq .isDraft 2>/dev/null)" == true ]]; then
             gh release upload "$TAG" "${assets[@]}" --clobber
             gh release edit "$TAG" --draft=false

@@ -36,12 +36,16 @@ jobs:
         with:
           node-version: 22
           cache: npm
-      - name: Check release tag against the app version
+      - name: Validate the release version
         if: inputs.release
         shell: bash
         run: |
           version=$(node -p "require('./src-tauri/tauri.conf.json').version")
-          if [[ "$GITHUB_REF_NAME" != "v$version" ]]; then
+          if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Expected a desktop release version in major.minor.patch format"
+            exit 1
+          fi
+          if [[ "$GITHUB_REF_TYPE" == tag && "$GITHUB_REF_NAME" != "v$version" ]]; then
             echo "::error::Expected tag v$version for the configured app version"
             exit 1
           fi
