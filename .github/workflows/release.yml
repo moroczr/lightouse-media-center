@@ -14,6 +14,10 @@ jobs:
     with:
       release: true
     secrets:
+      APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+      APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+      APPLE_ID: ${{ secrets.APPLE_ID }}
+      LIGHTHOUSE_NOTARIZATION_PASSWORD: ${{ secrets.LIGHTHOUSE_NOTARIZATION_PASSWORD }}
       TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
 
   publish:
@@ -55,7 +59,7 @@ jobs:
               "darwin-x86_64": {url: $macUrl, signature: $macSig},
               "darwin-aarch64": {url: $macUrl, signature: $macSig}
             }}' > latest.json
-          assets=("$win" "$mac" packages/macos/Lighthouse-Media-Center-macOS-universal.zip latest.json)
+          assets=("$win" "$mac" packages/macos/Lighthouse-Media-Center-macOS-universal.dmg latest.json)
           for asset in "${assets[@]}"; do test -s "$asset"; done
 
           if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then

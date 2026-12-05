@@ -19,11 +19,22 @@ To package the app on the current platform, run `npm run tauri build`. On macOS,
 
 Pushes to `main` and pull requests build the desktop app and run the frontend and Rust tests on Windows and macOS. Windows also installs the generated setup executable and exercises Studio and Kiosk.
 
-To publish a release, set the version in `src-tauri/tauri.conf.json` and choose **Run workflow** under **Actions → Publish desktop release**. Select the branch containing the version you want to publish. After the build and tests pass, the workflow tags that commit (for example, `v0.1.0` for version `0.1.0`) and publishes the Windows x64 installer and a zipped macOS app for Intel and Apple silicon in GitHub Releases. Pushing a matching version tag also starts the workflow.
+To publish a release, set the version in `src-tauri/tauri.conf.json` and choose **Run workflow** under **Actions → Publish desktop release**. Select the branch containing the version you want to publish. After the build and tests pass, the workflow tags that commit (for example, `v0.1.0` for version `0.1.0`) and publishes the Windows x64 installer and a notarized macOS disk image for Intel and Apple silicon in GitHub Releases. Pushing a matching version tag also starts the workflow.
+
+On macOS, download `Lighthouse-Media-Center-macOS-universal.dmg` for the first installation, open it, and drag **Lighthouse Media Center** into **Applications**. Studio uses the signed `.app.tar.gz` for automatic updates.
 
 Studio checks for a newer stable GitHub release at startup. Choose **Install and restart** to download and verify the update. **Skip this version** remembers your choice across workspaces and launches. Automatic prompts resume when a newer release is available. To install a skipped release, choose **Check for Updates…** from the **Lighthouse Media Center** menu on macOS or the **Help** menu in Studio on Windows. An offline launch opens Studio as usual.
 
 Release builds also publish a signed updater package for each platform and a `latest.json` manifest. Before publishing the first updater-enabled release, set the repository Actions secret `TAURI_SIGNING_PRIVATE_KEY` to the contents of the private key matching `plugins.updater.pubkey` in `src-tauri/tauri.conf.json`. The current release key uses an empty password. Keep a secure backup of that key for future releases. Users on an older build need to install an updater-enabled release manually once.
+
+For macOS release signing, set the `APPLE_TEAM_ID` repository Actions variable and these repository Actions secrets.
+
+| Secret | Value |
+| --- | --- |
+| `APPLE_CERTIFICATE` | Base64-encoded password-protected `.p12` export of the Developer ID Application certificate and private key |
+| `APPLE_CERTIFICATE_PASSWORD` | Password for the `.p12` export |
+| `APPLE_ID` | Apple Account email for the developer team |
+| `LIGHTHOUSE_NOTARIZATION_PASSWORD` | Lighthouse's app-specific password for that Apple Account |
 
 ## Present
 

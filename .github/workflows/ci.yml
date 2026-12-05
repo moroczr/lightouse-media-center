@@ -7,6 +7,14 @@ on:
   workflow_dispatch:
   workflow_call:
     secrets:
+      APPLE_CERTIFICATE:
+        required: true
+      APPLE_CERTIFICATE_PASSWORD:
+        required: true
+      APPLE_ID:
+        required: true
+      LIGHTHOUSE_NOTARIZATION_PASSWORD:
+        required: true
       TAURI_SIGNING_PRIVATE_KEY:
         required: false
     inputs:
@@ -69,17 +77,44 @@ jobs:
       - name: Build macOS app
         if: runner.os == 'macOS' && !inputs.release
         run: npm run tauri build -- --bundles app
-      - name: Build universal macOS app
+      - name: Build, sign, and notarize the universal macOS app and DMG
         if: runner.os == 'macOS' && inputs.release
+        shell: bash
         env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.LIGHTHOUSE_NOTARIZATION_PASSWORD }}
+          APPLE_TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ''
         run: |
+          : "${APPLE_CERTIFICATE:?Set the APPLE_CERTIFICATE Actions secret.}"
+          : "${APPLE_CERTIFICATE_PASSWORD:?Set the APPLE_CERTIFICATE_PASSWORD Actions secret.}"
+          : "${APPLE_ID:?Set the APPLE_ID Actions secret.}"
+          : "${APPLE_PASSWORD:?Set the LIGHTHOUSE_NOTARIZATION_PASSWORD Actions secret.}"
+          : "${APPLE_TEAM_ID:?Set the APPLE_TEAM_ID Actions variable.}"
+
           rustup target add aarch64-apple-darwin x86_64-apple-darwin
-          npm run tauri build -- --target universal-apple-darwin --bundles app --config src-tauri/tauri.release.conf.json
-          app="src-tauri/target/universal-apple-darwin/release/bundle/macos/Lighthouse Media Center.app"
+          npm run tauri build -- --target universal-apple-darwin --bundles app,dmg --config src-tauri/tauri.release.conf.json
+          bundle=src-tauri/target/universal-apple-darwin/release/bundle
+          app="$bundle/macos/Lighthouse Media Center.app"
           lipo "$app/Contents/MacOS/lighthouse-media-center" -verify_arch arm64 x86_64
-          ditto -c -k --sequesterRsrc --keepParent "$app" Lighthouse-Media-Center-macOS-universal.zip
+          codesign --verify --deep --strict "$app"
+          xcrun stapler validate "$app"
+
+          images=("$bundle"/dmg/*_universal.dmg)
+          test "${#images[@]}" -eq 1
+          dmg=Lighthouse-Media-Center-macOS-universal.dmg
+          cp "${images[0]}" "$dmg"
+          codesign --verify --strict "$dmg"
+          result=$(xcrun notarytool submit "$dmg" --apple-id "$APPLE_ID" \
+            --password "$APPLE_PASSWORD" --team-id "$APPLE_TEAM_ID" --wait --timeout 20m --output-format json)
+          printf '%s\n' "$result"
+          jq -e '.status == "Accepted"' <<< "$result" >/dev/null
+          xcrun stapler staple "$dmg"
+          xcrun stapler validate "$dmg"
+          hdiutil verify "$dmg"
 
       - name: Run native Rust tests
         run: cargo test --release --locked --manifest-path src-tauri/Cargo.toml -- --include-ignored
@@ -119,7 +154,7 @@ jobs:
           else
             assets=(src-tauri/target/universal-apple-darwin/release/bundle/macos/*.app.tar.gz)
             name=Lighthouse-Media-Center-macOS-universal.app.tar.gz
-            cp Lighthouse-Media-Center-macOS-universal.zip packages/
+            cp Lighthouse-Media-Center-macOS-universal.dmg packages/
           fi
           test "${#assets[@]}" -eq 1
           test -s "${assets[0]}.sig"
