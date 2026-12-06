@@ -4,15 +4,93 @@ on:
   push:
     tags: ['v[0-9]+.[0-9]+.[0-9]+']
   workflow_dispatch:
+    inputs:
+      bump:
+        description: Version component to increment
+        required: true
+        default: patch
+        type: choice
+        options:
+          - patch
+          - minor
+          - major
+
+concurrency:
+  group: desktop-release
+  cancel-in-progress: false
 
 permissions:
   contents: read
 
 jobs:
+  version:
+    name: Resolve release version
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      number: ${{ steps.resolve.outputs.number }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Look for the version assigned on an earlier attempt
+        if: github.event_name == 'workflow_dispatch' && github.run_attempt != '1'
+        id: previous
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          found=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?name=desktop-release-version" \
+            --jq '.artifacts | any(.expired == false)')
+          echo "found=$found" >> "$GITHUB_OUTPUT"
+      - uses: actions/download-artifact@v4
+        if: steps.previous.outputs.found == 'true'
+        with:
+          name: desktop-release-version
+          path: ${{ runner.temp }}/desktop-release
+      - name: Resolve version for both installers
+        id: resolve
+        shell: bash
+        env:
+          BUMP: ${{ inputs.bump }}
+          VERSION_FILE: ${{ runner.temp }}/desktop-release/version
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+            version=$(node -p "require('./src-tauri/tauri.conf.json').version")
+            if [[ "$GITHUB_REF_NAME" != "v$version" ]]; then
+              echo "::error::Expected tag v$version for the configured app version"
+              exit 1
+            fi
+          elif [[ -f "$VERSION_FILE" ]]; then
+            version=$(node scripts/next-version.mjs "$BUMP" "$(cat "$VERSION_FILE")")
+          else
+            version=$(node scripts/next-version.mjs "$BUMP")
+          fi
+          if [[ ! "$version" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+            echo "::error::Expected a desktop release version in major.minor.patch format"
+            exit 1
+          fi
+          printf 'number=%s\n' "$version" >> "$GITHUB_OUTPUT"
+          echo "Building Lighthouse Media Center v$version"
+
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && ! -f "$VERSION_FILE" ]]; then
+            mkdir -p "$(dirname "$VERSION_FILE")"
+            printf '%s\n' "$version" > "$VERSION_FILE"
+          fi
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'workflow_dispatch' && steps.previous.outputs.found != 'true'
+        with:
+          name: desktop-release-version
+          path: ${{ runner.temp }}/desktop-release/version
+          if-no-files-found: error
+
   packages:
+    needs: version
     uses: ./.github/workflows/ci.yml
     with:
       release: true
+      release_version: ${{ needs.version.outputs.number }}
     secrets:
       APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
       APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
@@ -21,7 +99,7 @@ jobs:
       TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
 
   publish:
-    needs: packages
+    needs: [version, packages]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -41,11 +119,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          TAG: ${{ github.ref_name }}
+          TAG: v${{ needs.version.outputs.number }}
         run: |
-          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
-            TAG="v$(jq -er .version src-tauri/tauri.conf.json)"
-          fi
           win=packages/windows/Lighthouse-Media-Center-Windows-x64-setup.exe
           mac=packages/macos/Lighthouse-Media-Center-macOS-universal.app.tar.gz
           base="https://github.com/$GH_REPO/releases/download/$TAG"

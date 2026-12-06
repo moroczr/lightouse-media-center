@@ -19,7 +19,9 @@ To package the app on the current platform, run `npm run tauri build`. On macOS,
 
 Pushes to `main` and pull requests build the desktop app and run the frontend and Rust tests on Windows and macOS. Windows also installs the generated setup executable and exercises Studio and Kiosk.
 
-To publish a release, set the version in `src-tauri/tauri.conf.json` and choose **Run workflow** under **Actions → Publish desktop release**. Select the branch containing the version you want to publish. After the build and tests pass, the workflow tags that commit (for example, `v0.1.0` for version `0.1.0`) and publishes the Windows x64 installer and a notarized macOS disk image for Intel and Apple silicon in GitHub Releases. Pushing a matching version tag also starts the workflow.
+To publish a release, choose **Run workflow** under **Actions → Publish desktop release**. Select the branch and choose the version bump (**patch**, **minor**, or **major**). The workflow increments the higher of the latest stable version tag and the version in `src-tauri/tauri.conf.json`. A patch bump from `0.1.0` builds `0.1.1` on both platforms. After the builds and tests pass, the workflow tags the selected commit and publishes the Windows x64 installer and notarized macOS disk image for Intel and Apple silicon.
+
+Pushing a stable version tag that matches the version in `src-tauri/tauri.conf.json` also starts the workflow.
 
 On macOS, download `Lighthouse-Media-Center-macOS-universal.dmg` for the first installation, open it, and drag **Lighthouse Media Center** into **Applications**. Studio uses the signed `.app.tar.gz` for automatic updates.
 
