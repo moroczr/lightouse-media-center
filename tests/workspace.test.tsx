@@ -201,6 +201,43 @@ it('opens an empty draft when no saved playlists remain', async () => {
   expect(container.querySelector('.playlist-link')).toBeNull()
 })
 
+it('confirms media source removal from the list and tile actions', async () => {
+  const save = vi.spyOn(bridge, 'saveProject')
+  await openStudio()
+  await act(async () => button('Media').click())
+  const panel = document.getElementById('workspace-panel-media')!
+  const removeAudio = () => panel.querySelector<HTMLButtonElement>('[aria-label="Remove source Audio"]')
+  const row = removeAudio()!.closest('li')!
+  expect(row.querySelector('[data-result-button]')?.textContent).toContain('Audio')
+  expect(row.lastElementChild?.contains(removeAudio())).toBe(true)
+  expect(removeAudio()?.querySelector('svg.lucide-trash2')).toBeTruthy()
+
+  await openDialog('Remove source Audio')
+  const dialog = container.querySelector('dialog[open]')
+  expect(dialog?.getAttribute('aria-label')).toBe('Remove from workspace')
+  expect(dialog?.textContent).toContain('Remove “Audio”?')
+  expect(save).not.toHaveBeenCalled()
+
+  await act(async () => button('Cancel').click())
+  expect(container.querySelector('dialog[open]')).toBeNull()
+  expect(removeAudio()).toBeTruthy()
+  expect(save).not.toHaveBeenCalled()
+
+  await act(async () => row.querySelector<HTMLButtonElement>('[data-result-button]')!.click())
+  expect(panel.querySelector('[aria-current="location"]')?.textContent).toBe('Audio')
+  expect(panel.querySelector('.media-path [aria-haspopup="dialog"]')).toBeNull()
+  expect(removeAudio()).toBeNull()
+
+  await act(async () => button('Media sources').click())
+  await act(async () => button('Tile view').click())
+  expect(removeAudio()?.closest('.media-entries--tile')).toBeTruthy()
+  await openDialog('Remove source Audio')
+  await act(async () => button('Remove').click())
+
+  expect(removeAudio()).toBeNull()
+  expect((await bridge.loadProject())?.sources).toEqual([saved.sources[1]])
+})
+
 it('saves two rapid edits in order while the first write is pending', async () => {
   await openStudio()
   const firstWrite = deferred<void>()
@@ -214,9 +251,8 @@ it('saves two rapid edits in order while the first write is pending', async () =
   await act(async () => button('Media').click())
   const mediaPanel = document.getElementById('workspace-panel-media')!
   for (const source of saved.sources) {
-    const folder = mediaPanel.querySelector<HTMLButtonElement>(`button[title="${source.name}"]`)!
-    await act(async () => folder.click())
-    await act(async () => button(`Remove source ${source.name}`).click())
+    await openDialog(`Remove source ${source.name}`)
+    await act(async () => button('Remove').click())
     expect(mediaPanel.querySelector('[aria-current="location"]')?.textContent).toBe('Media sources')
   }
   expect(mediaPanel.querySelector('[data-result-button]')).toBeNull()
@@ -595,8 +631,8 @@ it('confirms changes to saved playlists and retains the draft after a failed sav
 
   // A settings write while editing must preserve the saved cues.
   await act(async () => button('Media').click())
-  await act(async () => document.querySelector<HTMLButtonElement>('#workspace-panel-media button[title="Audio"]')!.click())
-  await act(async () => button('Remove source Audio').click())
+  await openDialog('Remove source Audio')
+  await act(async () => button('Remove').click())
   expect((await bridge.loadProject())?.playlists).toEqual(lists)
   await act(async () => button('Cue List').click())
 

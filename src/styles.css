@@ -764,6 +764,8 @@ button.icon-button:disabled { opacity: .35; }
 .media-folder-icon { background: var(--accent-surface); color: var(--accent-text); }
 .media-folder-chevron { color: var(--muted); }
 .media-entries--tile .media-folder-chevron { position: absolute; inset-inline-end: 7px; bottom: 12px; }
+.media-entries--tile .result-with-actions .media-folder-chevron { bottom: 48px; }
+.media-source-remove:hover:not(:disabled) { color: var(--danger-text); }
 .media-entries--tile .media-result:has(.media-folder-chevron) .media-result-text { padding-inline-end: 20px; }
 .search-box {
   flex: 1; min-width: 0; display: flex; align-items: center; padding: 0 10px;

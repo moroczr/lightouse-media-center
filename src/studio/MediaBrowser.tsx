@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { ChevronRight, CircleAlert, Folder, FolderOpen, FolderPlus, Search, X } from 'lucide-react'
+import { ChevronRight, CircleAlert, Folder, FolderOpen, FolderPlus, Search, Trash2 } from 'lucide-react'
 import { useLanguage } from '../shared/i18n'
 import { translateError, type Message } from '../shared/messages'
 import { desktop, listMedia, pickMedia } from '../shared/bridge'
@@ -38,7 +38,7 @@ export function MediaBrowser({ sources, filter, onFilterChange, view, onViewChan
   view: ViewMode;
   onViewChange: (view: ViewMode) => void;
   onAddFolder?: () => Promise<void>;
-  onRemoveFolder?: (id: string) => void;
+  onRemoveFolder?: (source: Source) => void;
   active?: boolean;
   busy: boolean;
   onSave?: (file: MediaFile) => void;
@@ -130,10 +130,19 @@ export function MediaBrowser({ sources, filter, onFilterChange, view, onViewChan
     selectedIndex, grid, loading, active, disabled: busy || picking,
     items: shown.map((item): BrowserItem => {
       const common = { key: item.path, label: item.name, select: () => setSelectedPath(item.path) }
-      if (!('kind' in item)) return {
-        ...common, title: desktop ? item.path : item.name, description: desktop ? item.path : t('Folder'),
-        icon: <span className="item-icon media-folder-icon"><Folder size={grid ? 30 : 18} aria-hidden="true" /></span>,
-        open: () => openLocation({ kind: 'source', id: item.id }),
+      if (!('kind' in item)) {
+        const removeLabel = t('Remove source {name}', { name: item.name })
+        return {
+          ...common, title: desktop ? item.path : item.name, description: desktop ? item.path : t('Folder'),
+          icon: <span className="item-icon media-folder-icon"><Folder size={grid ? 30 : 18} aria-hidden="true" /></span>,
+          open: () => openLocation({ kind: 'source', id: item.id }),
+          actions: onRemoveFolder && (
+            <button type="button" className="icon-button media-source-remove" disabled={busy || picking}
+              title={removeLabel} aria-label={removeLabel} aria-haspopup="dialog" onClick={() => onRemoveFolder(item)}>
+              <Trash2 size={15} aria-hidden="true" />
+            </button>
+          ),
+        }
       }
       return {
         ...common, title: item.path, description: item.location, kind: item.kind,
@@ -195,11 +204,6 @@ export function MediaBrowser({ sources, filter, onFilterChange, view, onViewChan
             <button type="button" className="button button-quiet" onClick={() => openLocation()}>{t('Media sources')}</button>
             <ChevronRight size={14} aria-hidden="true" />
             <span aria-current="location" title={source?.name}>{source?.name ?? t('Opened file')}</span>
-            {source && onRemoveFolder && <button type="button" className="icon-button" disabled={busy || picking}
-              title={t('Remove source {name}', { name: source.name })} aria-label={t('Remove source {name}', { name: source.name })}
-              onClick={() => { onRemoveFolder(source.id); openLocation() }}>
-              <X size={15} aria-hidden="true" />
-            </button>}
           </>}
         </nav>
         <div className="media-segment" role="group" aria-label={t('Media type')}>

@@ -17,7 +17,7 @@ import {
 import {
   builtInSlideDefaults, copyLibraryTextSlide, findCueAncestors, flatten, hasPlayback, mediaCue, normalizeTextSlideFolder, starterProject, textSlideCues, updateGroup,
   type AudienceCue, type AudienceScriptureCue, type Cue, type Display, type Group, type Item, type MediaFile,
-  type LibraryTextSlide, type Project, type ScriptureCue, type TextCue, type TextSlide, type Theme, welcomePreview,
+  type LibraryTextSlide, type Project, type ScriptureCue, type Source, type TextCue, type TextSlide, type Theme, welcomePreview,
 } from '../shared/model'
 import { formatScriptureCue, verseLabel, type PassageVerse } from '../shared/scripture'
 import { CueList, ItemIcon } from './CueList'
@@ -46,6 +46,7 @@ type Editor =
   | { kind: 'switch-playlist'; destination: Group | null }
   | { kind: 'rename'; parent: string | null; existing: Item }
   | { kind: 'remove'; parent: string | null; item: Item }
+  | { kind: 'remove-source'; source: Source }
   | { kind: 'import-slides'; folder: string }
   | { kind: 'delete-library'; folder: string }
   | { kind: 'delete-saved-slide'; item: LibraryTextSlide }
@@ -793,6 +794,7 @@ function StudioWorkspace({ saved, workspaces, onWorkspacesChanged }: {
 
   function removeSource(id: string) {
     setProject(current => ({ ...current, sources: current.sources.filter(source => source.id !== id) }))
+    setEditor(null)
   }
 
   function editItem(item: Item, parent: string) {
@@ -868,7 +870,7 @@ function StudioWorkspace({ saved, workspaces, onWorkspacesChanged }: {
     : editor?.kind === 'remove-all' ? t('Remove all cues?')
     : editor?.kind === 'rename' ? t(editor.existing.kind === 'playlist' ? 'Rename playlist' : 'Rename cue')
     : editor?.kind === 'kiosk-background' ? t('Kiosk background')
-    : editor?.kind === 'remove' ? t('Remove from workspace')
+    : editor?.kind === 'remove' || editor?.kind === 'remove-source' ? t('Remove from workspace')
     : editor?.kind === 'import-slides' ? t('Import text file')
     : editor?.kind === 'delete-library' ? t('Delete library')
     : editor?.kind === 'delete-saved-slide' ? t('Delete saved slide')
@@ -1050,7 +1052,8 @@ function StudioWorkspace({ saved, workspaces, onWorkspacesChanged }: {
 
               <section {...toolPanelProps('media')} className="tool-panel library-panel">
                 <MediaBrowser active={visibleTool === 'media'} sources={project.sources} filter={mediaFilter} onFilterChange={setMediaFilter}
-                  view={mediaView} onViewChange={setMediaView} onAddFolder={addSource} onRemoveFolder={removeSource} busy={transmitting}
+                  view={mediaView} onViewChange={setMediaView} onAddFolder={addSource} busy={transmitting}
+                  onRemoveFolder={source => setEditor({ kind: 'remove-source', source })}
                   onAdd={file => addWorkspaceItem(active.id, mediaCue(file))}
                   onPreview={setMediaSelection} onLive={file => void send(mediaCue(file), 'library')}
                   onCuePointerDown={drag.start} />
@@ -1206,13 +1209,17 @@ function StudioWorkspace({ saved, workspaces, onWorkspacesChanged }: {
             <button type="button" className="button button-danger" onClick={() => deleteSavedContent(editor)}>{t('Delete')}</button>
           </div>
         </div>}
-        {editor.kind === 'remove' && <div className="editor">
-          <p>{t(editor.item.kind === 'text' ? 'Remove “{name}” and its slides?'
-            : editor.item.kind === 'playlist' && editor.item.children.length ? 'Remove “{name}” and its cues?'
-            : 'Remove “{name}”?', { name: editor.item.title })}</p>
+        {(editor.kind === 'remove' || editor.kind === 'remove-source') && <div className="editor">
+          <p>{editor.kind === 'remove-source' ? t('Remove “{name}”?', { name: editor.source.name })
+            : t(editor.item.kind === 'text' ? 'Remove “{name}” and its slides?'
+              : editor.item.kind === 'playlist' && editor.item.children.length ? 'Remove “{name}” and its cues?'
+              : 'Remove “{name}”?', { name: editor.item.title })}</p>
           <div className="dialog-actions">
             <button className="button" onClick={() => setEditor(null)}>{t('Cancel')}</button>
-            <button className="button button-danger" onClick={() => removeItem(editor.item, editor.parent)}>{t('Remove')}</button>
+            <button className="button button-danger" onClick={() => {
+              if (editor.kind === 'remove-source') removeSource(editor.source.id)
+              else void removeItem(editor.item, editor.parent)
+            }}>{t('Remove')}</button>
           </div>
         </div>}
       </Dialog>}
