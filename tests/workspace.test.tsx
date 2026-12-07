@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act } from 'react'
+import { act, Profiler } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import * as bridge from '../src/shared/bridge'
@@ -105,6 +105,56 @@ it('remembers the Kiosk display across restarts and a change in monitor layout',
   await act(async () => button('Launch Kiosk').click())
   expect(launch).toHaveBeenCalledWith(moved.id)
   expect((await bridge.loadProject())?.displayId).toBe(moved.id)
+})
+
+it('polls displays every five seconds without rendering Studio for unchanged results', async () => {
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+  try {
+    const studio = { id: 'Studio:0:0', name: 'Studio', width: 1440, height: 900, studio: true }
+    const projector = { id: 'Projector:1440:0', name: 'Projector', width: 1920, height: 1080, studio: false }
+    let connected = [studio, projector]
+    const displays = vi.spyOn(bridge, 'displays').mockImplementation(async () => connected.map(item => ({ ...item })))
+    const kioskOpen = vi.spyOn(bridge, 'isKioskOpen').mockResolvedValue(false)
+    const open = vi.spyOn(bridge, 'openKiosk').mockResolvedValue(undefined)
+    const close = vi.spyOn(bridge, 'closeKiosk').mockResolvedValue(undefined)
+    const onRender = vi.fn()
+    const tick = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms) })
+    const selector = () => container.querySelector<HTMLSelectElement>('select[aria-label="Kiosk display"]')!
+
+    await act(async () => root.render(
+      <LanguageProvider><SlideThemesProvider>
+        <Profiler id="Studio" onRender={onRender}><Studio /></Profiler>
+      </SlideThemesProvider></LanguageProvider>,
+    ))
+    expect(displays).toHaveBeenCalledOnce()
+    expect(selector().value).toBe(projector.id)
+    onRender.mockClear()
+
+    await tick(4_999)
+    expect(displays).toHaveBeenCalledOnce()
+    expect(kioskOpen).toHaveBeenCalledOnce()
+    await tick(1)
+    expect(displays).toHaveBeenCalledTimes(2)
+    expect(kioskOpen).toHaveBeenCalledTimes(2)
+    expect(onRender).not.toHaveBeenCalled()
+
+    connected = [studio, { ...projector, width: 1280, height: 720 }]
+    await tick(5_000)
+    expect(selector().title).toBe('1280 × 720')
+    await act(async () => button('Launch Kiosk').click())
+    expect(open).toHaveBeenCalledWith(projector.id)
+    kioskOpen.mockResolvedValue(true)
+
+    connected = [studio]
+    await tick(5_000)
+    expect(close).toHaveBeenCalledOnce()
+    expect(button('Launch Kiosk')).toBeTruthy()
+    expect(selector().value).toBe(studio.id)
+    expect(container.textContent).toContain('Kiosk display disconnected.')
+  } finally {
+    await act(async () => root.render(null))
+    vi.useRealTimers()
+  }
 })
 
 it('keeps editor controls, shortcuts and autosave inactive until the saved workspace loads', async () => {

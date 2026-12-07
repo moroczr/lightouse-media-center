@@ -399,6 +399,17 @@ function StudioWorkspace({ saved, workspaces, onWorkspacesChanged }: {
     })
   }, [stage.cue, stage.revision, textTheme, themeSettings, themeError])
 
+  const updatePolledDisplays = useEffectEvent((available: Display[], showing?: boolean) => {
+    if (available.length !== displayList.length || available.some((item, index) => {
+      const current = displayList[index]
+      return item.id !== current.id || item.name !== current.name || item.studio !== current.studio
+        || item.width !== current.width || item.height !== current.height
+    })) {
+      setDisplayList(available)
+    }
+    if (showing !== undefined && showing !== kiosk) setKiosk(showing)
+  })
+
   useEffect(() => {
     let active = true
     let pending = false
@@ -419,17 +430,17 @@ function StudioWorkspace({ saved, workspaces, onWorkspacesChanged }: {
       try {
         const [available, showing] = await Promise.all([displays(), isKioskOpen()])
         if (!active || operation !== displayOperation.current || operation % 2 !== 0) return
-        setDisplayList(available)
         const target = displayInUse.current
-        if (target && !available.some(item => item.id === target)) {
+        const disconnected = target !== null && !available.some(item => item.id === target)
+        updatePolledDisplays(available, disconnected ? undefined : showing)
+        if (disconnected) {
           displayInUse.current = null
           await closeKiosk()
           if (!active) return
           setKiosk(false)
           tell('Kiosk display disconnected. Choose a display to reopen it.', true)
-        } else {
-          if (!showing) displayInUse.current = null
-          setKiosk(showing)
+        } else if (!showing) {
+          displayInUse.current = null
         }
       } catch (reason) {
         if (active) tell(errorText(reason), true)
@@ -438,7 +449,7 @@ function StudioWorkspace({ saved, workspaces, onWorkspacesChanged }: {
       }
     }
     void pollDisplays()
-    const timer = window.setInterval(() => void pollDisplays(), 1800)
+    const timer = window.setInterval(() => void pollDisplays(), 5_000)
     return () => { active = false; window.clearInterval(timer); cleanup?.() }
   }, [])
 
