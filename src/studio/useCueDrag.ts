@@ -4,10 +4,14 @@ import type { ItemKind } from '../shared/model'
 export type PreviewDropTarget = 'live' | 'next'
 export type CueDropTarget = PreviewDropTarget | 'playlist'
 
+export type CueListPosition = { playlistId: string; itemId: string; slideId?: string }
+export type CueListPlacement = { anchorId: string; side: 'before' | 'after' }
+export type MoveCue = (position: CueListPosition, placement: CueListPlacement) => void
+
 const browserAction = { live: 'live', next: 'preview', playlist: 'add' } as const
 
 export type CueDragItem = { title: string; kind: ItemKind } & (
-  | { cueId: string }
+  | { cueId: string | undefined; position: CueListPosition }
   | { preview?: () => void; live?: () => void; add?: () => void }
 )
 
@@ -21,10 +25,19 @@ interface CueDrag {
   started: boolean
 }
 
-function targetAt(event: PointerEvent): CueDropTarget | null {
-  const screen = document.elementFromPoint(event.clientX, event.clientY)?.closest('[data-cue-drop-target]')
+function targetAt(element: Element | null): CueDropTarget | null {
+  const screen = element?.closest('[data-cue-drop-target]')
   const target = screen?.getAttribute('data-cue-drop-target')
   return target === 'live' || target === 'next' || target === 'playlist' ? target : null
+}
+
+function placementAt(element: Element | null, y: number, position: CueListPosition): CueListPlacement | undefined {
+  const row = element?.closest<HTMLElement>('[data-cue-order-item]')
+  const anchorId = row?.dataset.cueOrderItem
+  if (!anchorId || anchorId === position.itemId
+    || row.dataset.cueOrderList !== (position.slideId ?? position.playlistId)) return
+  const { top, height } = row.getBoundingClientRect()
+  return { anchorId, side: y < top + height / 2 ? 'before' : 'after' }
 }
 
 function positionPreview(element: HTMLDivElement, { x, y }: { x: number; y: number }) {
@@ -37,11 +50,13 @@ function positionPreview(element: HTMLDivElement, { x, y }: { x: number; y: numb
   element.style.transform = `translate3d(${left}px, ${top}px, 0)`
 }
 
-export function useCueDrag(onDrop: (id: string, target: PreviewDropTarget) => void) {
+export function useCueDrag(onDrop: (id: string, target: PreviewDropTarget) => void, onMove: MoveCue) {
   const drag = useRef<CueDrag | null>(null)
   const suppressClick = useRef(false)
   const previewElement = useRef<HTMLDivElement | null>(null)
-  const [preview, setPreview] = useState<{ item: CueDragItem; target: CueDropTarget | null } | null>(null)
+  const [preview, setPreview] = useState<{
+    item: CueDragItem; target: CueDropTarget | null; placement?: CueListPlacement
+  } | null>(null)
 
   const previewRef = useCallback((element: HTMLDivElement | null) => {
     previewElement.current = element
@@ -70,9 +85,18 @@ export function useCueDrag(onDrop: (id: string, target: PreviewDropTarget) => vo
 
   function actionFor(item: CueDragItem, target: CueDropTarget) {
     if ('cueId' in item) {
-      return target === 'playlist' ? undefined : () => onDrop(item.cueId, target)
+      const { cueId } = item
+      return cueId && target !== 'playlist' ? () => onDrop(cueId, target) : undefined
     }
     return item[browserAction[target]]
+  }
+
+  function dropAt(event: PointerEvent, item: CueDragItem) {
+    const element = document.elementFromPoint(event.clientX, event.clientY)
+    const placement = 'cueId' in item ? placementAt(element, event.clientY, item.position) : undefined
+    const destination = targetAt(element)
+    const target = destination && actionFor(item, destination) ? destination : null
+    return { target, placement }
   }
 
   function move(event: PointerEvent) {
@@ -85,9 +109,10 @@ export function useCueDrag(onDrop: (id: string, target: PreviewDropTarget) => vo
     if (previewElement.current) positionPreview(previewElement.current, current)
 
     const item = current.item
-    const destination = targetAt(event)
-    const target = destination && actionFor(item, destination) ? destination : null
-    setPreview(previous => previous?.item === item && previous.target === target ? previous : { item, target })
+    const { target, placement } = dropAt(event, item)
+    setPreview(previous => previous?.item === item && previous.target === target
+      && previous.placement?.anchorId === placement?.anchorId && previous.placement?.side === placement?.side
+      ? previous : { item, target, placement })
   }
 
   function end(event: PointerEvent) {
@@ -98,8 +123,10 @@ export function useCueDrag(onDrop: (id: string, target: PreviewDropTarget) => vo
     suppressClick.current = true
     setPreview(null)
     if (event.type === 'pointerup') {
-      const destination = targetAt(event)
-      if (destination) actionFor(current.item, destination)?.()
+      const { item } = current
+      const { target, placement } = dropAt(event, item)
+      if (placement && 'cueId' in item) onMove(item.position, placement)
+      else if (target) actionFor(item, target)?.()
     }
   }
 

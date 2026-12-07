@@ -463,6 +463,13 @@ button.icon-button:disabled { opacity: .35; }
   border: 1px solid transparent; border-radius: 7px;
 }
 .cue-row:hover { background: var(--raised); }
+.cue-row[data-cue-order-side]::after {
+  content: ''; position: absolute; z-index: 1;
+  inset-inline: calc(5px + var(--depth) * var(--cue-space)) 4px;
+  height: 2px; border-radius: 2px; background: var(--accent); pointer-events: none;
+}
+.cue-row[data-cue-order-side="before"]::after { top: -2px; }
+.cue-row[data-cue-order-side="after"]::after { bottom: -2px; }
 .cue-row--next, .cue-row--next:hover {
   background: #203d30; border-color: #5a9b74; box-shadow: inset 3px 0 #78d69c;
 }
@@ -493,6 +500,8 @@ button.icon-button:disabled { opacity: .35; }
 .cue-title { min-width: 0; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 12px; font-weight: 800; }
 .cue-kind { color: var(--muted); white-space: nowrap; margin-left: 3px; font-size: 10px; font-weight: 660; }
 .cue-row .icon-button { min-width: 27px; min-height: 27px; border-color: transparent; background: transparent; }
+.cue-move-buttons { display: flex; flex: none; }
+.cue-row .cue-move-buttons .icon-button { min-width: 24px; }
 .cue-badge { border-radius: 4px; padding: 3px 6px; font-size: 8px; text-transform: uppercase; letter-spacing: .6px; font-weight: 900; }
 .cue-badge.next { background: #37694d; color: #e1fbea; }
 .cue-badge.current { background: #834b36; color: var(--live-text); }

@@ -30,7 +30,7 @@ import { TextSlideImport } from './TextSlideImport'
 import { TextSlideLibrary, type LibrarySlideSelection } from './TextSlideLibrary'
 import { Preview } from './Preview'
 import { SettingsDialog } from './Settings'
-import { useCueDrag, type PreviewDropTarget } from './useCueDrag'
+import { useCueDrag, type CueListPlacement, type CueListPosition, type PreviewDropTarget } from './useCueDrag'
 import type { ViewMode } from './ViewModeSwitch'
 import { defineTabs, TabList } from './TabList'
 import { WorkspaceDivider } from './WorkspaceDivider'
@@ -90,6 +90,18 @@ function playlistPath(root: Group, target: string): Group[] | undefined {
     const path = playlistPath(item, target)
     if (path) return [root, ...path]
   }
+}
+
+function moveRelative<T extends { id: string }>(items: T[], itemId: string, { anchorId, side }: CueListPlacement) {
+  const from = items.findIndex(item => item.id === itemId)
+  const anchor = items.findIndex(item => item.id === anchorId)
+  if (from < 0 || anchor < 0 || from === anchor) return items
+  const to = anchor + (side === 'after' ? 1 : 0) - (from < anchor ? 1 : 0)
+  if (from === to) return items
+  const reordered = [...items]
+  const [moved] = reordered.splice(from, 1)
+  reordered.splice(to, 0, moved)
+  return reordered
 }
 
 function isInSlideLibrary(path: string, library: string) {
@@ -264,7 +276,7 @@ function StudioWorkspace({ saved, workspaces, onWorkspacesChanged }: {
   const saves = useRef(Promise.resolve(true))
   const displayInUse = useRef<string | null>(null)
   const displayOperation = useRef(0)
-  const drag = useCueDrag(dropCue)
+  const drag = useCueDrag(dropCue, moveItem)
   const draggedItem = drag.preview?.item
   const canDropIntoPlaylist = draggedItem && 'add' in draggedItem && draggedItem.add
 
@@ -781,15 +793,21 @@ function StudioWorkspace({ saved, workspaces, onWorkspacesChanged }: {
     } else setEditor({ kind: 'rename', parent, existing: item })
   }
 
-  function moveItem(parent: string, index: number, direction: -1 | 1) {
-    updatePlaylist(root => updateGroup(root, parent, group => {
-      const children = [...group.children]
-      const destination = index + direction
-      if (destination < 0 || destination >= children.length) return group
-      const item = children[index]
-      children.splice(index, 1)
-      children.splice(destination, 0, item)
-      return { ...group, children }
+  function moveItem({ playlistId, itemId, slideId }: CueListPosition, placement: CueListPlacement) {
+    updatePlaylist(root => updateGroup(root, playlistId, group => {
+      if (slideId === undefined) {
+        const children = moveRelative(group.children, itemId, placement)
+        return children === group.children ? group : { ...group, children }
+      }
+
+      return {
+        ...group,
+        children: group.children.map(item => {
+          if (item.kind !== 'text' || item.id !== slideId) return item
+          const entries = moveRelative(item.entries, itemId, placement)
+          return entries === item.entries ? item : { ...item, entries }
+        }),
+      }
     }))
   }
 
@@ -1011,7 +1029,7 @@ function StudioWorkspace({ saved, workspaces, onWorkspacesChanged }: {
                       return next
                     })}
                     onCue={cueItem} onGoLive={takeCue} onCuePointerDown={drag.start} onEdit={editItem} onMove={moveItem}
-                    onAdd={openCuePicker}
+                    onAdd={openCuePicker} placement={drag.preview?.placement}
                     onRemove={(item, parent) => setEditor({ kind: 'remove', parent, item })}
                   />
                 </div>

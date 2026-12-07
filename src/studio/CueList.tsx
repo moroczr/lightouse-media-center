@@ -5,7 +5,7 @@ import {
 } from 'lucide-react'
 import { useLanguage } from '../shared/i18n'
 import { flatten, kindNames, textSlideCues, type Cue, type Group, type Item, type ItemKind } from '../shared/model'
-import type { CueDragStart } from './useCueDrag'
+import type { CueDragStart, CueListPlacement, CueListPosition, MoveCue } from './useCueDrag'
 
 export const itemIcons = {
   text: Type,
@@ -117,15 +117,19 @@ interface CueListProps {
   onCuePointerDown: CueDragStart
   onEdit: (item: Item, parentId: string) => void
   onAdd: (groupId: string) => void
-  onMove: (parentId: string, index: number, direction: -1 | 1) => void
+  onMove: MoveCue
+  placement?: CueListPlacement
   onRemove: (item: Item, parentId: string) => void
 }
 
-function CueRow({ item, depth, subtitle, cues, props, children }: {
+function CueRow({ item, depth, subtitle, cues, position, previousId, nextId, props, children }: {
   item: Pick<Item, 'id' | 'title' | 'kind'>
   depth: number
   subtitle?: string
   cues?: Cue[]
+  position: CueListPosition
+  previousId?: string
+  nextId?: string
   props: CueListProps
   children?: ReactNode
 }) {
@@ -135,19 +139,23 @@ function CueRow({ item, depth, subtitle, cues, props, children }: {
   const contains = (id: string | null) => item.id === id || (!open && cues?.some(cue => cue.id === id))
   const current = props.current && contains(props.current.id) ? props.current : null
   const next = contains(props.selectedId)
+  const draggable = !!(cueId || previousId || nextId)
 
   return (
-    <div className={`cue-row${current ? ' cue-row--current' : ''}${next ? ' cue-row--next' : ''}`} style={{ '--depth': depth } as React.CSSProperties}>
+    <div className={`cue-row${current ? ' cue-row--current' : ''}${next ? ' cue-row--next' : ''}`}
+      style={{ '--depth': depth } as React.CSSProperties}
+      data-cue-order-list={position.slideId ?? position.playlistId} data-cue-order-item={item.id}
+      data-cue-order-side={props.placement?.anchorId === item.id ? props.placement.side : undefined}>
       {cues ? (
         <button className="cue-expand" aria-expanded={open} aria-label={t(open ? 'Collapse {name}' : 'Expand {name}', { name: item.title })} onClick={() => props.onToggle(item.id)}>
           {open ? <ChevronDown size={15} /> : <ChevronRight size={15} />}
         </button>
       ) : <span className="cue-rail" />}
       <button
-        className={cueId ? 'cue-select cue-draggable' : 'cue-select'}
+        className={draggable ? 'cue-select cue-draggable' : 'cue-select'}
         aria-current={current ? true : undefined}
         title={t(cueId ? 'Cue {name} (double-click to go live)' : 'Cue {name}', { name: item.title })}
-        onPointerDown={cueId ? event => props.onCuePointerDown(event, { cueId, title: item.title, kind: item.kind }) : undefined}
+        onPointerDown={draggable ? event => props.onCuePointerDown(event, { cueId, position, title: item.title, kind: item.kind }) : undefined}
         onClick={() => props.onCue(cueId, cues ? item.id : undefined)}
         onDoubleClick={cueId ? () => props.onGoLive(cueId) : undefined}
       >
@@ -157,6 +165,18 @@ function CueRow({ item, depth, subtitle, cues, props, children }: {
       </button>
       {current && <span className="cue-badge current">{t(current.status)}</span>}
       {next && <span className="cue-badge next">{t('Next')}</span>}
+      <div className="cue-move-buttons">
+        <button type="button" className="icon-button" disabled={previousId === undefined}
+          aria-label={t('Move {label} up', { label: item.title })} title={t('Move up')}
+          onClick={() => previousId !== undefined && props.onMove(position, { anchorId: previousId, side: 'before' })}>
+          <ArrowUp size={14} aria-hidden="true" />
+        </button>
+        <button type="button" className="icon-button" disabled={nextId === undefined}
+          aria-label={t('Move {label} down', { label: item.title })} title={t('Move down')}
+          onClick={() => nextId !== undefined && props.onMove(position, { anchorId: nextId, side: 'after' })}>
+          <ArrowDown size={14} aria-hidden="true" />
+        </button>
+      </div>
       {children}
     </div>
   )
@@ -177,12 +197,12 @@ function GroupRows({ group, depth, props }: { group: Group; depth: number; props
 
         return (
           <li key={item.id}>
-            <CueRow item={item} depth={depth} subtitle={subtitle} cues={cues} props={props}>
+            <CueRow item={item} depth={depth} subtitle={subtitle} cues={cues} props={props}
+              position={{ playlistId: group.id, itemId: item.id }}
+              previousId={group.children[index - 1]?.id} nextId={group.children[index + 1]?.id}>
               <Menu label={t('Actions for {name}', { name: item.title })} trigger={<Ellipsis size={17} />}>
                 {item.kind === 'playlist' && <button onClick={() => props.onAdd(item.id)}><Plus size={15} /> {t('Add cue here')}</button>}
                 <button onClick={() => props.onEdit(item, group.id)}><Pencil size={14} /> {item.kind === 'text' ? t('Edit text slide') : item.kind === 'scripture' ? t('Edit cue') : t('Rename')}</button>
-                <button disabled={index === 0} onClick={() => props.onMove(group.id, index, -1)}><ArrowUp size={15} /> {t('Move up')}</button>
-                <button disabled={index === group.children.length - 1} onClick={() => props.onMove(group.id, index, 1)}><ArrowDown size={15} /> {t('Move down')}</button>
                 <button className="danger" onClick={() => props.onRemove(item, group.id)}><Trash2 size={14} /> {t('Remove')}</button>
               </Menu>
             </CueRow>
@@ -191,7 +211,13 @@ function GroupRows({ group, depth, props }: { group: Group; depth: number; props
               : <button className="empty-group" style={{ marginLeft: 48 + depth * 23 }} onClick={() => props.onAdd(item.id)}><Plus size={14} /> {t('Add a cue to {name}', { name: item.title })}</button>)}
             {item.kind === 'text' && open && (
               <ul className="cue-rows" aria-label={t('Slides in {name}', { name: item.title })}>
-                {cues?.map(entry => <li key={entry.id}><CueRow item={entry} depth={depth + 1} props={props} /></li>)}
+                {cues?.map((entry, index) => (
+                  <li key={entry.id}>
+                    <CueRow item={entry} depth={depth + 1} props={props}
+                      position={{ playlistId: group.id, slideId: item.id, itemId: entry.id }}
+                      previousId={cues[index - 1]?.id} nextId={cues[index + 1]?.id} />
+                  </li>
+                ))}
               </ul>
             )}
           </li>

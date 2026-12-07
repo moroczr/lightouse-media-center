@@ -444,6 +444,84 @@ it.each(['add icon', 'drag and drop'] as const)('adds media, Bible verses and sl
   expect(new Set(cues.map(cue => cue.id)).size).toBe(cues.length)
 })
 
+it('reorders cue rows, nested playlists, and slides with arrows and before-or-after drops', async () => {
+  const audio = (id: string, title: string) => ({ id, title, kind: 'audio' as const, path: `/audio/${id}.mp3` })
+  const playlist = {
+    ...saved.playlists[0],
+    children: [
+      audio('opening', 'Opening'),
+      { kind: 'playlist' as const, id: 'group', title: 'Group', children: [audio('one', 'One'), audio('two', 'Two')] },
+      { kind: 'playlist' as const, id: 'empty', title: 'Empty group', children: [] },
+      { kind: 'text' as const, id: 'slides', title: 'Slide set', captionFromFirstEntry: true as const, entries: [
+        { id: 'caption', text: 'Slide set' }, { id: 'first', text: 'First slide' },
+        { id: 'second', text: 'Second slide' }, { id: 'third', text: 'Third slide' },
+      ] },
+      audio('closing', 'Closing'),
+    ],
+  }
+  await bridge.present(null)
+  await bridge.saveProject({ ...saved, playlists: [playlist] })
+  await openStudio()
+  const click = async (target: HTMLButtonElement) => { await act(async () => target.click()) }
+  await click(container.querySelector<HTMLButtonElement>('.playlist-link[title="Saved service"]')!)
+
+  const row = (id: string) => container.querySelector<HTMLElement>(`[data-cue-order-item="${id}"]`)!
+  const order = (id: string) => Array.from(
+    container.querySelectorAll<HTMLElement>(`[data-cue-order-list="${id}"]`), item => item.dataset.cueOrderItem,
+  )
+  document.elementFromPoint ??= () => null
+  const hit = vi.spyOn(document, 'elementFromPoint')
+  async function drag(from: string, to: string, side: 'before' | 'after', allowed = true) {
+    const source = row(from).querySelector<HTMLButtonElement>('.cue-select')!
+    const target = row(to)
+    source.setPointerCapture = vi.fn()
+    hit.mockReturnValue(target)
+    const bounds = vi.spyOn(target, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 60, 200, 40))
+    const y = side === 'before' ? 70 : 90
+    const pointer = (type: string, clientX: number, clientY: number) => source.dispatchEvent(Object.assign(
+      new MouseEvent(type, { clientX, clientY, bubbles: true, cancelable: true }),
+      { isPrimary: true, pointerId: 1, pointerType: 'mouse' },
+    ))
+    await act(async () => pointer('pointerdown', 5, 30))
+    await act(async () => pointer('pointermove', 30, y))
+    expect(target.getAttribute('data-cue-order-side')).toBe(allowed ? side : null)
+    await act(async () => pointer('pointerup', 30, y))
+    expect(container.querySelector('[data-cue-order-side]')).toBeNull()
+    bounds.mockRestore()
+  }
+
+  expect(button('Move Opening up').disabled).toBe(true)
+  expect(button('Move Closing down').disabled).toBe(true)
+  await click(button('Move Closing up'))
+  await drag('empty', 'opening', 'before')
+  await drag('opening', 'slides', 'after')
+  expect(order('service')).toEqual(['empty', 'group', 'closing', 'slides', 'opening'])
+  expect(row('opening').classList.contains('cue-row--next')).toBe(true)
+
+  await click(button('Expand Group'))
+  await click(button('Move Two up'))
+  expect(order('group')).toEqual(['two', 'one'])
+  await drag('two', 'one', 'after')
+  await drag('one', 'slides', 'before', false)
+  expect(order('group')).toEqual(['one', 'two'])
+  expect(order('service')).toEqual(['empty', 'group', 'closing', 'slides', 'opening'])
+
+  await click(button('Expand Slide set'))
+  await click(button('Move First slide down'))
+  await drag('third', 'second', 'before')
+  expect(order('slides')).toEqual(['third', 'second', 'first'])
+  expect((await bridge.getStage()).cue).toBeNull()
+
+  await openDialog('Save')
+  await click(button('Save changes'))
+  const [persisted] = (await bridge.loadProject())!.playlists
+  expect(persisted.children.map(item => item.id)).toEqual(order('service'))
+  expect(persisted.children[1]).toMatchObject({ children: [{ id: 'one' }, { id: 'two' }] })
+  expect(persisted.children[3]).toMatchObject({
+    captionFromFirstEntry: true, entries: [{ id: 'caption' }, { id: 'third' }, { id: 'second' }, { id: 'first' }],
+  })
+})
+
 it('confirms changes to saved playlists and retains the draft after a failed save', async () => {
   const lists: Project['playlists'] = [...saved.playlists, {
     id: 'morning', kind: 'playlist', title: 'Morning service',
