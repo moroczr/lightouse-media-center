@@ -6,7 +6,7 @@ export type BibleVerseRow = [book: string, chapter: number, verse: number, text:
 const commonWords = new Set(
   'a am an and are as at be but by can for from had has have he her him his i in into is it me my not of on or our shall she so that the thee their them they this thou thy to unto us was we were will with ye you your'.split(' '),
 )
-const maxResults = 50
+const maxResults = 15
 
 function words(text: string) {
   return text.toLowerCase().normalize('NFKD').replace(/\p{M}|['’]/gu, '').match(/[\p{L}\p{N}]+/gu) ?? []

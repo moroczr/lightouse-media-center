@@ -208,20 +208,25 @@ export function ScriptureEditor({ ref, existing, active, settingsRevision, busy,
   }, [translation])
 
   useEffect(() => {
-    if (!textKey) return
-    let active = true
+    if (active && settings) bible.selectSearchTranslation(translation)
+  }, [active, settings, translation])
+
+  useEffect(() => {
+    if (!active || !textKey) return
+    const controller = new AbortController()
+    const { signal } = controller
     const timer = window.setTimeout(() => {
-      void bible.search(translation, phrase).then(values => {
-        if (active) setTextResult({ key: textKey, values })
+      void bible.search(translation, phrase, signal).then(values => {
+        if (!signal.aborted) setTextResult({ key: textKey, values })
       }).catch(reason => {
-        if (active) setTextResult({ key: textKey, error: String(reason) })
+        if (!signal.aborted) setTextResult({ key: textKey, error: String(reason) })
       })
     }, 140)
     return () => {
-      active = false
+      controller.abort()
       window.clearTimeout(timer)
     }
-  }, [textKey, translation, phrase])
+  }, [active, textKey, translation, phrase])
 
   const readChapter = useCallback((id: string, number: number) => {
     const key = `${translation}/${id}/${number}`

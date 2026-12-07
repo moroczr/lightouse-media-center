@@ -321,7 +321,7 @@ it('keeps a newer text search open when an earlier verse finishes going live', a
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, text)
       input.dispatchEvent(new Event('input', { bubbles: true }))
     })
-    await act(async () => { await vi.waitFor(() => expect(search).toHaveBeenCalledWith('test', text)) })
+    await act(async () => { await vi.waitFor(() => expect(search).toHaveBeenCalledWith('test', text, expect.any(AbortSignal))) })
   }
   await lookup('first')
   await act(async () => container.querySelector<HTMLButtonElement>('.result-send')!.click())

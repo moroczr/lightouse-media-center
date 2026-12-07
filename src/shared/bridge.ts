@@ -31,35 +31,65 @@ let popup: Window | null = null
 let browserStage: Stage = { ...emptyStage, fade: !desktop && localStorage.getItem(fadeKey) === 'true' }
 
 type BibleData = { books: Book[]; verses: BibleVerseRow[] }
-const verseSearches = new Map<string, Promise<ReturnType<typeof createVerseSearch>>>()
+type VerseSearch = ReturnType<typeof createVerseSearch>
+type VerseSearchEntry = {
+  translation: string
+  source: Promise<BibleData> | VerseSearch
+  pending: number
+}
 
-function loadVerseSearch(translation: string) {
-  let request = verseSearches.get(translation)
-  if (!request) {
-    const data = invoke<BibleData>('bible_search_data', { translation })
-    request = data.then(({ books, verses }) => createVerseSearch(books, verses))
-    verseSearches.set(translation, request)
-    void request.catch(() => verseSearches.delete(translation))
+let verseSearch: VerseSearchEntry | undefined
+
+function clearSearchCache(translation?: string) {
+  if (translation === undefined || verseSearch?.translation === translation) verseSearch = undefined
+}
+
+async function searchVerseText(translation: string, query: string, signal?: AbortSignal) {
+  if (signal?.aborted) return []
+  if (verseSearch?.translation !== translation) {
+    verseSearch = {
+      translation, source: invoke<BibleData>('bible_search_data', { translation }), pending: 0,
+    }
   }
-  return request
+
+  const entry = verseSearch
+  if (typeof entry.source === 'function') return entry.source(query)
+
+  entry.pending++
+  try {
+    const { books, verses } = await entry.source
+    if (signal?.aborted) return []
+    // In-flight callers share this entry even if the cache has moved on to another translation.
+    if (typeof entry.source !== 'function') entry.source = createVerseSearch(books, verses)
+    return entry.source(query)
+  } finally {
+    entry.pending--
+    // A failed or abandoned load must not retain the corpus or prevent a retry.
+    if (entry.pending === 0 && verseSearch === entry && typeof entry.source !== 'function') {
+      verseSearch = undefined
+    }
+  }
 }
 
 export const bible = {
-  clearSearchCache: () => verseSearches.clear(),
-  search: async (translation: string, query: string) => (await loadVerseSearch(translation))(query),
+  clearSearchCache,
+  selectSearchTranslation: (translation: string) => {
+    if (verseSearch?.translation !== translation) clearSearchCache()
+  },
+  search: searchVerseText,
   settings: async () => desktop ? invoke<BibleSettings>('load_bible_settings') : { databases: [], defaultId: null },
   saveSettings: (preferences: BiblePreferences) => invoke<BibleSettings>('save_bible_settings', { preferences }),
   catalog: () => invoke<BibleCatalog>('fetch_bible_catalog'),
   download: async (revision: string, id: string) => {
     const settings = await invoke<BibleSettings>('download_bible', { revision, id })
-    verseSearches.delete(id)
+    clearSearchCache(id)
     return settings
   },
   onDownloadProgress: (callback: (progress: BibleDownloadProgress) => void) =>
     listen<BibleDownloadProgress>('bible-download-progress', event => callback(event.payload)),
   remove: async (id: string) => {
     const settings = await invoke<BibleSettings>('remove_bible', { id })
-    verseSearches.delete(id)
+    clearSearchCache(id)
     return settings
   },
   books: (translation: string) => invoke<Book[]>('books', { translation }),

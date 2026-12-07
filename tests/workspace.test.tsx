@@ -736,7 +736,7 @@ it.each(['Command+Enter', 'Go live'])('opens the passage after presenting a Bibl
   const rows = () => Array.from(panel.querySelectorAll<HTMLButtonElement>('.verse-result'))
   expect(document.activeElement).toBe(input)
   expect(await press(input, 'ArrowDown')).toBe(true)
-  await act(async () => { await vi.waitFor(() => expect(search).toHaveBeenCalledWith('test', 'match')) })
+  await act(async () => { await vi.waitFor(() => expect(search).toHaveBeenCalledWith('test', 'match', expect.any(AbortSignal))) })
   expect(rows()).toHaveLength(2)
   expect(document.activeElement).toBe(rows()[0])
   expect(await press(document.activeElement!, 'ArrowDown')).toBe(true)
