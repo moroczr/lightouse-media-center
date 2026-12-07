@@ -331,6 +331,8 @@ pub async fn open_kiosk(
 
     let kiosk = builder.build().map_err(message)?;
     let layout = || -> CommandResult<()> {
+        #[cfg(windows)]
+        crate::prevent_browser_reload(&kiosk).map_err(message)?;
         if windowed {
             place_windowed_kiosk(&kiosk, monitor).map_err(message)?;
         } else {
@@ -368,15 +370,23 @@ pub async fn open_kiosk(
             }
         }
 
-        if windowed
+        let focus = if windowed
             || window
                 .current_monitor()
                 .map_err(message)?
                 .as_ref()
                 .is_some_and(|studio| monitor_id(studio) == display_id)
         {
-            kiosk.set_focus().map_err(message)?;
-            kiosk.as_ref().set_focus().map_err(message)?;
+            Some(&kiosk)
+        } else if cfg!(windows) {
+            // Entering borderless fullscreen activates Kiosk on Windows.
+            Some(&window)
+        } else {
+            None
+        };
+        if let Some(target) = focus {
+            target.set_focus().map_err(message)?;
+            target.as_ref().set_focus().map_err(message)?;
         }
         Ok(())
     };

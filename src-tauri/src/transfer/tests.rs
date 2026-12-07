@@ -268,6 +268,11 @@ fn complete_archives_isolate_workspaces_restore_media_and_only_install_enabled_b
     }
     let project = to.project().unwrap().unwrap();
     let dest = portable::media_directory(&to, 2).join("media");
+    let imported_root = Path::new(project["sources"][0]["path"].as_str().unwrap());
+    let files = scan_media_folder(&dunce::canonicalize(imported_root).unwrap()).unwrap();
+    assert!(files
+        .iter()
+        .any(|file| file.relative_path.as_deref() == Some("nested/song.mp3")));
     assert_eq!(project["displayId"], "Audience:0:0");
     assert_eq!(
         Path::new(project["sources"][0]["path"].as_str().unwrap()),

@@ -26,8 +26,8 @@ const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'bas
 function fileLocation(file: MediaFile, source: Source) {
   if (file.relativePath) return [source.name, ...file.relativePath.split('/').slice(0, -1)].join(' / ')
   const relative = file.path.slice(source.path.length)
-  const separator = desktop && source.path.includes('\\') && !source.path.includes('/') ? '\\' : '/'
-  const folders = relative.split(separator).filter(Boolean).slice(desktop ? 0 : 1, -1)
+  // Browser picks use scope/source-name/folders/filename.
+  const folders = relative.split('/').filter(Boolean).slice(1, -1)
   return [source.name, ...folders].join(' / ')
 }
 

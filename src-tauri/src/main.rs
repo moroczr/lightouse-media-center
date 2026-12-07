@@ -8,6 +8,45 @@ use library::Library;
 use presentation::Presentation;
 use tauri::Manager;
 
+#[cfg(windows)]
+fn prevent_browser_reload(window: &tauri::WebviewWindow) -> Result<(), Box<dyn std::error::Error>> {
+    use webview2_com::AcceleratorKeyPressedEventHandler;
+    use windows::Win32::UI::Input::KeyboardAndMouse::{
+        GetKeyState, VK_CONTROL, VK_F5, VK_MENU, VK_R,
+    };
+
+    let (sender, registration) = std::sync::mpsc::channel();
+    window.with_webview(move |webview| {
+        let handler = AcceleratorKeyPressedEventHandler::create(Box::new(|_, args| {
+            if let Some(args) = args {
+                let mut key = 0;
+                // WebView2 dispatches accelerators on the window's UI thread.
+                unsafe {
+                    args.VirtualKey(&mut key)?;
+                    if key == u32::from(VK_F5.0)
+                        || (key == u32::from(VK_R.0)
+                            && GetKeyState(i32::from(VK_CONTROL.0)) < 0
+                            && GetKeyState(i32::from(VK_MENU.0)) >= 0)
+                    {
+                        args.SetHandled(true)?;
+                    }
+                }
+            }
+            Ok(())
+        }));
+        // The controller owns the handler for the lifetime of this WebView.
+        let mut token = 0;
+        let result = unsafe {
+            webview
+                .controller()
+                .add_AcceleratorKeyPressed(&handler, &mut token)
+        };
+        let _ = sender.send(result);
+    })?;
+    registration.recv()??;
+    Ok(())
+}
+
 #[cfg(target_os = "macos")]
 fn release_media_shortcut() {
     use objc2::{sel, MainThreadMarker};
@@ -32,6 +71,11 @@ fn main() {
         .plugin(tauri_plugin_process::init())
         .setup(|app| {
             update_menu::setup(app)?;
+            #[cfg(windows)]
+            prevent_browser_reload(
+                &app.get_webview_window("studio")
+                    .ok_or("Missing Studio window")?,
+            )?;
             #[cfg(target_os = "macos")]
             release_media_shortcut();
             let directory = app.path().app_data_dir()?;

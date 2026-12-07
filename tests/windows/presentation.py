@@ -19,6 +19,7 @@ import win32con
 import win32gui
 from playwright.sync_api import Error as PlaywrightError, expect, sync_playwright
 from pywinauto import Desktop
+from pywinauto.keyboard import send_keys
 
 
 def create_clip(folder):
@@ -77,6 +78,10 @@ def button(page, name):
 
 
 def rehearse(context, studio, pid, clip):
+    studio.add_locator_handler(
+        studio.get_by_role("dialog", name="Update available", exact=True),
+        lambda dialog: button(dialog, "Skip this version").click(),
+    )
     launch = button(studio, "Launch Kiosk")
     name = studio.get_by_role("textbox", name="Workspace name")
     expect(name.or_(launch)).to_be_visible()
@@ -106,6 +111,11 @@ def rehearse(context, studio, pid, clip):
     bounds = win32gui.GetWindowRect(window.handle)
     if multiple_displays:
         assert bounds == monitor["Monitor"], (bounds, monitor)
+        # Send physical keyboard input without first activating Studio via Playwright.
+        send_keys("^+b", vk_packet=False)
+        expect(kiosk.locator(".slide-blackout")).to_be_visible()
+        send_keys("^+b", vk_packet=False)
+        expect(kiosk.locator(".slide-blackout")).to_have_count(0)
         print("Verified full-screen Kiosk on the selected external display.")
     else:
         assert bounds != monitor["Monitor"], (bounds, monitor)
@@ -116,7 +126,14 @@ def rehearse(context, studio, pid, clip):
     studio.get_by_label("Caption (optional)").fill("Welcome")
     studio.get_by_label("Slide 1", exact=True).fill("Windows rehearsal")
     button(studio, "Add to playlist").click()
-    studio.get_by_title("Cue Welcome (double-click to go live)", exact=True).dblclick()
+    cue = studio.get_by_title("Cue Welcome (double-click to go live)", exact=True)
+    Desktop(backend="win32").window(process=pid, title="Lighthouse Media Center").set_focus()
+    cue.click()
+    # Ctrl+M verifies keyboard input reached Studio after both native reload shortcuts.
+    send_keys("{F5}^r^m", vk_packet=False)
+    expect(studio.get_by_role("searchbox", name="Search media", exact=True)).to_be_focused()
+    studio.get_by_role("tab", name="Cue List", exact=True).click()
+    cue.dblclick()
     expect(kiosk.get_by_text("Windows rehearsal", exact=True)).to_be_visible()
 
     studio.get_by_role("tab", name="Media", exact=True).click()

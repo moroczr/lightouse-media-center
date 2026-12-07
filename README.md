@@ -23,6 +23,8 @@ To publish a release, choose **Run workflow** under **Actions → Publish deskto
 
 Pushing a stable version tag that matches the version in `src-tauri/tauri.conf.json` also starts the workflow.
 
+On Windows, the setup executable includes the WebView2 runtime so first-time installation works offline.
+
 On macOS, download `Lighthouse-Media-Center-macOS-universal.dmg` for the first installation, open it, and drag **Lighthouse Media Center** into **Applications**. Studio uses the signed `.app.tar.gz` for automatic updates.
 
 Studio checks for a newer stable GitHub release at startup. Choose **Install and restart** to download and verify the update. **Skip this version** remembers your choice across workspaces and launches. Automatic prompts resume when a newer release is available. To install a skipped release, choose **Check for Updates…** from the **Lighthouse Media Center** menu on macOS or the **Help** menu in Studio on Windows. An offline launch opens Studio as usual.

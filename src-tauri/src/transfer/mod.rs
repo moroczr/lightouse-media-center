@@ -68,15 +68,6 @@ pub(super) fn retained_media(source: &Value) -> Result<BTreeMap<String, String>>
         .map(Option::unwrap_or_default)
 }
 
-fn relative_path(path: &Path, root: &Path) -> Result<String> {
-    path.strip_prefix(root)
-        .map_err(message)?
-        .iter()
-        .map(|p| p.to_str().ok_or_else(|| "Invalid media name.".into()))
-        .collect::<Result<Vec<_>>>()
-        .map(|parts| parts.join("/"))
-}
-
 #[tauri::command]
 pub async fn workspace_preview(
     window: WebviewWindow,

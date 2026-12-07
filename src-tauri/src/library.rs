@@ -690,6 +690,15 @@ pub async fn list_media(
     Ok(files)
 }
 
+fn relative_path(path: &Path, root: &Path) -> CommandResult<String> {
+    path.strip_prefix(root)
+        .map_err(message)?
+        .iter()
+        .map(|p| p.to_str().ok_or_else(|| "Invalid media name.".into()))
+        .collect::<CommandResult<Vec<_>>>()
+        .map(|parts| parts.join("/"))
+}
+
 fn scan_media_folder(folder: &Path) -> CommandResult<Vec<MediaFile>> {
     let mut files = Vec::new();
     let mut pending = vec![folder.to_owned()];
@@ -706,7 +715,9 @@ fn scan_media_folder(folder: &Path) -> CommandResult<Vec<MediaFile>> {
             if kind.is_dir() {
                 pending.push(entry.path());
             } else if kind.is_file() {
-                if let Some(item) = media_file(&entry.path()) {
+                let path = entry.path();
+                if let Some(mut item) = media_file(&path) {
+                    item.relative_path = Some(relative_path(&path, folder)?);
                     files.push(item);
                 }
             }
