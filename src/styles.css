@@ -442,7 +442,12 @@ button.icon-button:disabled { opacity: .35; }
   position: sticky; bottom: -12px; z-index: 2; padding-block: 8px;
   border-top: 1px solid var(--line); background: var(--sidebar);
 }
-.tool-panel .media-results { height: clamp(128px, 25dvh, 320px); }
+.library-panel:not([hidden]), .library-panel :is(.media-browser, .slides-lookup, .text-library):not([hidden]) {
+  display: flex; flex-direction: column;
+}
+.library-panel :is(.media-browser, .slides-lookup, .text-library) { flex: 1; min-height: 0; }
+.library-panel :is(.media-browser, .text-library) > :not(.media-results) { flex: none; }
+.library-panel .media-results { flex: 1; height: auto; min-height: 96px; }
 .workspace-context {
   display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
   margin-bottom: 12px; padding-bottom: 8px; border-bottom: 1px solid var(--line); color: var(--muted); font-size: 12px;
@@ -780,7 +785,6 @@ button.icon-button:disabled { opacity: .35; }
 .media-result-text { flex: 1; min-width: 0; display: grid; gap: 1px; color: var(--ink); }
 .media-result-text strong, .media-result-text > span, .media-selection { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .media-result-text > span, .media-result-type, .media-selection { color: var(--muted); font-size: 11px; }
-.tool-panel .text-library--mosaic .media-results { height: clamp(160px, 40dvh, 480px); }
 .text-library-grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 140px), 1fr)); align-items: start; gap: 8px; padding: 8px; }
 .text-library-grid .text-library-row {
   position: relative; flex-direction: column; align-items: stretch; gap: 0; padding: 5px;
@@ -855,9 +859,10 @@ button.icon-button:disabled { opacity: .35; }
   .workspace:has(.sidebar--collapsed) .main { flex: 1 0 0; }
   .main-inner { height: auto; padding: 6px 8px 10px; }
   .cue-workspace { flex: none; }
-  .workspace:has(.scripture-panel:not([hidden])) :is(.main, .cue-workspace) { flex: 1; }
-  .workspace:has(.scripture-panel:not([hidden])) .main-inner { height: 100%; }
+  .workspace:has(:is(.scripture-panel, .library-panel):not([hidden])) :is(.main, .cue-workspace) { flex: 1; }
+  .workspace:has(:is(.scripture-panel, .library-panel):not([hidden])) .main-inner { height: 100%; }
   .cue-scroll, .tool-panel { overflow: visible; }
+  .tool-panel.library-panel { overflow: auto; }
   .tool-panel { padding: 8px; }
   .tool-panel :is(.editor-form > .dialog-actions, .editor > .dialog-actions, .media-footer) { position: static; }
   .tool-panel .media-toolbar, .tool-panel .media-footer { flex-wrap: wrap; }

@@ -149,7 +149,7 @@ export function TextSlideLibrary({
   })
 
   return (
-    <div className={`editor text-library${mosaic ? ' text-library--mosaic' : ''}`} onKeyDown={browser.onKeyDown}>
+    <div className="editor text-library" onKeyDown={browser.onKeyDown}>
       <div className="text-library-toolbar">
         <label className="search-box">
           <Search size={17} aria-hidden="true" />

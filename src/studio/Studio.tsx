@@ -1019,7 +1019,7 @@ function StudioWorkspace({ saved, workspaces, onWorkspacesChanged }: {
 
               {splitView && <WorkspaceDivider width={cuePaneWidth} onResize={setCuePaneWidth} controls={workspaceTabs.panelId('cues')} />}
 
-              <section {...toolPanelProps('media')} className="tool-panel">
+              <section {...toolPanelProps('media')} className="tool-panel library-panel">
                 <MediaBrowser active={visibleTool === 'media'} sources={project.sources} filter={mediaFilter} onFilterChange={setMediaFilter}
                   view={mediaView} onViewChange={setMediaView} onAddFolder={addSource} onRemoveFolder={removeSource} busy={transmitting}
                   onAdd={file => addWorkspaceItem(active.id, mediaCue(file))}
@@ -1049,8 +1049,8 @@ function StudioWorkspace({ saved, workspaces, onWorkspacesChanged }: {
                 </div>
               </section>
 
-              <section {...toolPanelProps('text')} className="tool-panel">
-                <div hidden={textPanel.kind !== 'library'}>
+              <section {...toolPanelProps('text')} className={textPanel.kind === 'library' ? 'tool-panel library-panel' : 'tool-panel'}>
+                <div className="slides-lookup" hidden={textPanel.kind !== 'library'}>
                   <TextSlideLibrary active={visibleTool === 'text' && textPanel.kind === 'library'}
                     items={project.textLibrary} libraries={project.slideLibraries}
                     key={libraryLocation.revision} selectedId={libraryLocation.selectedId} initialFolder={libraryLocation.folder}
