@@ -37,7 +37,7 @@ type LoadResult<T> = { key: string; values: T[] } | { key: string; error: string
 
 export type ScriptureLookup = { presentSelection: () => void }
 
-export function ScriptureEditor({ ref, existing, active, settingsRevision, busy, view, onViewChange, onSave, onPreview, onLive, onCuePointerDown, pickOnly = false }: {
+export function ScriptureEditor({ ref, existing, active, settingsRevision, busy, view, onViewChange, onSave, onAdd, onPreview, onLive, onCuePointerDown, pickOnly = false }: {
   ref?: Ref<ScriptureLookup>;
   existing?: ScriptureCue;
   active: boolean;
@@ -46,6 +46,7 @@ export function ScriptureEditor({ ref, existing, active, settingsRevision, busy,
   view: ViewMode;
   onViewChange: (view: ViewMode) => void;
   onSave?: (cue: ScriptureCue) => void;
+  onAdd?: (cue: ScriptureCue) => void;
   onPreview?: (cue: AudienceScriptureCue | undefined) => void;
   onLive?: (cue: ScriptureCue) => Promise<boolean>;
   onCuePointerDown?: CueDragStart;
@@ -168,6 +169,7 @@ export function ScriptureEditor({ ref, existing, active, settingsRevision, busy,
     items: selected ? visible.map((verse): BrowserItem => ({
       key: verseLabel(verse), label: verseLabel(verse), description: verse.text, kind: 'scripture',
       select: () => selectVerse(verse),
+      add: onAdd && (() => submitCue(onAdd, verse)),
       live: onLive && (() => void presentVerse(verse)), pick: onSave && (() => submitCue(onSave, verse)),
     })) : folders.map(({ label, location }, index): BrowserItem => ({
       key: `${location.bookId}/${location.chapter ?? ''}`, label, title: label,

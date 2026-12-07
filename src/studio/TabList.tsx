@@ -2,12 +2,14 @@ import { useLayoutEffect, type KeyboardEvent } from 'react'
 import type { LucideIcon } from 'lucide-react'
 import { useLanguage } from '../shared/i18n'
 import type { Message } from '../shared/messages'
+import type { CueDropTarget } from './useCueDrag'
 
 type TabOption<Id extends string> = {
   id: Id
   label: Message
   icon: LucideIcon
   keyShortcut?: string
+  dropTarget?: CueDropTarget
 }
 
 export function defineTabs<Id extends string>(prefix: string, options: readonly TabOption<Id>[]) {
@@ -67,9 +69,10 @@ export function TabList<Id extends string>({ tabs, selected, onChange, label, wo
 
   return (
     <div className={workspace ? 'workspace-tabs' : 'settings-tabs'} role="tablist" aria-label={t(label)}>
-      {tabs.options.map(({ id, label, icon: Icon, keyShortcut }, index) => (
+      {tabs.options.map(({ id, label, icon: Icon, keyShortcut, dropTarget }, index) => (
         <button key={id} type="button" role="tab" id={tabs.tabId(id)} aria-controls={tabs.panelId(id)}
           aria-selected={selected === id} tabIndex={selected === id ? 0 : -1} aria-keyshortcuts={keyShortcut}
+          data-cue-drop-target={dropTarget}
           onClick={() => select(id)} onKeyDown={event => navigate(event, index)}>
           <Icon size={workspace ? 15 : 16} aria-hidden="true" /><span>{t(label)}</span>
         </button>

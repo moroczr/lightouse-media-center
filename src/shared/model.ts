@@ -288,11 +288,13 @@ export function normalizeTextSlideFolder(folder: string) {
   return folder.split('/').map(part => part.trim()).filter(Boolean).join('/')
 }
 
-export function copyLibraryTextSlide({ slide }: LibraryTextSlide): TextSlide {
+export function copyLibraryTextSlide({ slide }: LibraryTextSlide, cueId?: string): TextSlide {
+  const entries = cueId === undefined ? slide.entries : slide.entries.filter((entry, index) =>
+    entry.id === cueId || (index === 0 && slide.captionFromFirstEntry))
   return {
     ...slide,
     id: crypto.randomUUID(),
-    entries: slide.entries.map(entry => ({ ...entry, id: crypto.randomUUID() })),
+    entries: entries.map(entry => ({ ...entry, id: crypto.randomUUID() })),
   }
 }
 

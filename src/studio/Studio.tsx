@@ -1,6 +1,6 @@
 import { WorkspaceTransfer, type WorkspaceList } from './WorkspaceTransfer'
 import { invoke } from '@tauri-apps/api/core'
-import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
+import { useEffect, useEffectEvent, useMemo, useRef, useState, type CSSProperties } from 'react'
 import {
   BookOpen, ChevronDown, ChevronLeft, ChevronRight, CircleAlert, Image as ImageIcon, LibraryBig, ListMusic, ListPlus,
   Monitor, MonitorOff, PanelLeftClose, PanelLeftOpen, Pencil, Play, Plus, RadioTower, Save, Settings, Trash2, Type, X,
@@ -30,9 +30,10 @@ import { TextSlideImport } from './TextSlideImport'
 import { TextSlideLibrary, type LibrarySlideSelection } from './TextSlideLibrary'
 import { Preview } from './Preview'
 import { SettingsDialog } from './Settings'
-import { useCueDrag, type CueDropTarget } from './useCueDrag'
+import { useCueDrag, type PreviewDropTarget } from './useCueDrag'
 import type { ViewMode } from './ViewModeSwitch'
 import { defineTabs, TabList } from './TabList'
+import { WorkspaceDivider } from './WorkspaceDivider'
 
 type Editor =
   | { kind: 'settings' }
@@ -67,12 +68,15 @@ const libraryActions = {
   text: { kind: 'text', shortcut: 'T' },
 } as const
 
-const workspaceTabs = defineTabs('workspace', [
-  { id: 'cues', label: 'Cue List', icon: ListMusic },
+const cueTabOptions = [{ id: 'cues', label: 'Cue List', icon: ListMusic, dropTarget: 'playlist' }] as const
+const toolTabOptions = [
   { id: 'media', label: 'Media', icon: LibraryBig, keyShortcut: `${COMMAND_KEY.aria}+${libraryActions.media.shortcut}` },
   { id: 'scripture', label: 'Bible lookup', icon: BookOpen, keyShortcut: `${COMMAND_KEY.aria}+${libraryActions.scripture.shortcut}` },
   { id: 'text', label: 'Slides', icon: Type, keyShortcut: `${COMMAND_KEY.aria}+${libraryActions.text.shortcut}` },
-])
+] as const
+const workspaceTabs = defineTabs('workspace', [...cueTabOptions, ...toolTabOptions])
+const cueTabs = defineTabs<WorkspaceTab>('workspace', cueTabOptions)
+const toolTabs = defineTabs('workspace', toolTabOptions)
 
 const libraryItems = Object.values(libraryActions)
 function errorText(reason: unknown) {
@@ -236,6 +240,10 @@ function StudioWorkspace({ saved, workspaces, onWorkspacesChanged }: {
   const { background, error: backgroundError } = useKioskBackground()
   const [editor, setEditor] = useState<Editor | null>(null)
   const [tab, setTab] = useState<WorkspaceTab>('cues')
+  const [toolTab, setToolTab] = useState<ToolTab>('media')
+  const [splitView, setSplitView] = useState(false)
+  const [cuePaneWidth, setCuePaneWidth] = useState(42)
+  const visibleTool = splitView ? toolTab : tab
   const [mediaSelection, setMediaSelection] = useState<MediaFile>()
   const scriptureLookup = useRef<ScriptureLookup>(null)
   const [versePreview, setVersePreview] = useState<AudienceScriptureCue>()
@@ -257,6 +265,8 @@ function StudioWorkspace({ saved, workspaces, onWorkspacesChanged }: {
   const displayInUse = useRef<string | null>(null)
   const displayOperation = useRef(0)
   const drag = useCueDrag(dropCue)
+  const draggedItem = drag.preview?.item
+  const canDropIntoPlaylist = draggedItem && 'add' in draggedItem && draggedItem.add
 
   const currentCueId = stage.cue?.id
   const liveTextIndex = stage.cue?.kind === 'text' ? liveTextCues.findIndex(cue => cue.id === currentCueId) : -1
@@ -269,7 +279,7 @@ function StudioWorkspace({ saved, workspaces, onWorkspacesChanged }: {
     : tab === 'scripture' && !scriptureEdit ? versePreview
     : tab === 'text' && textPanel.kind === 'library' ? slidePreview : undefined
   const resolvedQueue = useResolvedCue(queued?.kind === 'text' ? undefined : queued)
-  const resolvedMedia = useResolvedCue(tab === 'media' ? mediaPreview : undefined)
+  const resolvedMedia = useResolvedCue(visibleTool === 'media' ? mediaPreview : undefined)
   const resolved = browserPreview ? resolvedMedia : resolvedQueue
   const upcoming = browserPreview ?? queued
   const next = upcoming?.kind === 'text' ? { ...upcoming, theme: textTheme }
@@ -289,14 +299,29 @@ function StudioWorkspace({ saved, workspaces, onWorkspacesChanged }: {
     return parent && parent !== active.id ? playlistPath(active, parent)?.at(-1) ?? active : active
   }
 
-  function activateTab(nextTab: WorkspaceTab, focusInput = false) {
+  function selectTab(nextTab: WorkspaceTab) {
     setTab(nextTab)
+    if (nextTab !== 'cues') setToolTab(nextTab)
+  }
+
+  function activateTab(nextTab: WorkspaceTab, focusInput = false) {
+    selectTab(nextTab)
     if (!focusInput) {
       workspaceTabs.focus(nextTab)
       return
     }
-    // A change of tab focuses the input on commit. Reopening the same tool may also close a dialog.
-    if (nextTab === tab) window.requestAnimationFrame(() => workspaceTabs.focusInput(nextTab))
+    // The combined tab group focuses new tools on commit.
+    if (splitView || nextTab === tab) window.requestAnimationFrame(() => workspaceTabs.focusInput(nextTab))
+  }
+
+  function toolPanelProps(id: ToolTab) {
+    function focusTool() {
+      if (splitView) setTab(id)
+    }
+    return {
+      ...workspaceTabs.panelProps(id, visibleTool), tabIndex: 0,
+      onFocusCapture: focusTool, onPointerDownCapture: focusTool,
+    }
   }
 
   function showCueList() {
@@ -433,8 +458,10 @@ function StudioWorkspace({ saved, workspaces, onWorkspacesChanged }: {
 
   function cueItem(id: string | undefined, branchId?: string) {
     if (branchId) setExpanded(current => new Set(current).add(branchId))
-    if (id) setCueId(id)
-    else tell('This playlist group is empty.')
+    if (id) {
+      setCueId(id)
+      if (splitView) setTab('cues')
+    } else tell('This playlist group is empty.')
   }
 
   function nudge(direction: -1 | 1) {
@@ -534,7 +561,7 @@ function StudioWorkspace({ saved, workspaces, onWorkspacesChanged }: {
     if (cue) void send(cue, 'playlist')
   }
 
-  function dropCue(id: string, destination: CueDropTarget) {
+  function dropCue(id: string, destination: PreviewDropTarget) {
     const cue = sequence.find(item => item.id === id)
     if (!cue) return
     if (destination === 'live') void send(cue, 'playlist-drop')
@@ -823,7 +850,8 @@ function StudioWorkspace({ saved, workspaces, onWorkspacesChanged }: {
     || persisted.slideLibraries !== project.slideLibraries)
 
   return (
-    <div className={`studio-shell${drag.preview ? ' studio-shell--dragging' : ''}`} {...drag.handlers}>
+    <div className={`studio-shell${drag.preview ? ' studio-shell--dragging' : ''}`}
+      data-playlist-drop={canDropIntoPlaylist ? drag.preview?.target ?? 'ready' : undefined} {...drag.handlers}>
       <div className="workspace">
         <aside className={`sidebar${sidebarOpen ? '' : ' sidebar--collapsed'}`}>
           <div className="sidebar-kiosk" role="group" aria-label={t('Kiosk controls')}>
@@ -916,24 +944,31 @@ function StudioWorkspace({ saved, workspaces, onWorkspacesChanged }: {
               <div key={index} className="problem" role="alert"><CircleAlert size={17} /> {problem}</div>
             ))}
 
-            <div className="cue-workspace">
+            <div className={`cue-workspace${splitView ? ' cue-workspace--split' : ''}`}
+              style={splitView ? { '--cue-pane-width': `${cuePaneWidth}%` } as CSSProperties : undefined}>
               <div className="workspace-bar">
                 <div className="workspace-bar-inner">
-                  <TabList tabs={workspaceTabs} selected={tab} onChange={setTab} label="Presentation workspace" workspace focusSearch />
-                  <div className="cue-navigation" role="group" aria-label={t('Cue controls')}>
-                    <button type="button" className="button" aria-label={t('Previous')}
-                      disabled={index === 0 || !sequence.length} onClick={() => nudge(-1)}
-                      title={t('Cue previous item (↑)')}><ChevronLeft size={17} aria-hidden="true" /><span>{t('Previous')}</span></button>
-                    <button type="button" className="button" aria-label={t('Next')}
-                      disabled={index < 0 || index >= sequence.length - 1} onClick={() => nudge(1)}
-                      title={t('Cue next item (↓)')}><span>{t('Next')}</span><ChevronRight size={17} aria-hidden="true" /></button>
-                    <button type="button" className="button button-primary" aria-label={t('Go live')}
-                      disabled={!upcoming || !next || transmitting} onClick={goLive}
-                      title={t(browserPreview ? 'Send the previewed item to Kiosk' : 'Send the queued item to Kiosk (Enter)')}><RadioTower size={17} aria-hidden="true" /><span>{t('Go live')}</span></button>
+                  <TabList tabs={splitView ? cueTabs : workspaceTabs} selected={splitView ? 'cues' : tab}
+                    onChange={selectTab} label={splitView ? 'Cue List' : 'Presentation workspace'} workspace focusSearch={!splitView} />
+                  <div className="workspace-browser-bar">
+                    {splitView && <TabList tabs={toolTabs} selected={toolTab} onChange={id => activateTab(id, true)}
+                      label="Browse cues" workspace />}
+                    <div className="cue-navigation" role="group" aria-label={t('Cue controls')}>
+                      <button type="button" className="button" aria-label={t('Previous')}
+                        disabled={index === 0 || !sequence.length} onClick={() => nudge(-1)}
+                        title={t('Cue previous item (↑)')}><ChevronLeft size={17} aria-hidden="true" /><span>{t('Previous')}</span></button>
+                      <button type="button" className="button" aria-label={t('Next')}
+                        disabled={index < 0 || index >= sequence.length - 1} onClick={() => nudge(1)}
+                        title={t('Cue next item (↓)')}><span>{t('Next')}</span><ChevronRight size={17} aria-hidden="true" /></button>
+                      <button type="button" className="button button-primary" aria-label={t('Go live')}
+                        disabled={!upcoming || !next || transmitting} onClick={goLive}
+                        title={t(browserPreview ? 'Send the previewed item to Kiosk' : 'Send the queued item to Kiosk (Enter)')}><RadioTower size={17} aria-hidden="true" /><span>{t('Go live')}</span></button>
+                    </div>
                   </div>
                 </div>
               </div>
-              <section {...workspaceTabs.panelProps('cues', tab)} className="cue-panel" tabIndex={0}>
+              <section {...workspaceTabs.panelProps('cues', splitView ? 'cues' : tab)} className="cue-panel" tabIndex={0}
+                data-cue-drop-target="playlist" onFocus={splitView ? () => setTab('cues') : undefined}>
                 <div className="cue-toolbar">
                   <div className="cue-toolbar-name">
                     <strong title={active.title}>{active.title || t('Untitled playlist')}</strong>
@@ -942,9 +977,16 @@ function StudioWorkspace({ saved, workspaces, onWorkspacesChanged }: {
                       disabled={savingPlaylist} onClick={() => setEditor({ kind: 'rename', parent: null, existing: active })}><Pencil size={14} /></button>}
                   </div>
                   <div className="cue-toolbar-actions">
-                    <label className="cue-auto-play">
+                    <label className="cue-toolbar-toggle">
                       <input type="checkbox" checked={autoPlay} onChange={event => setAutoPlay(event.target.checked)} />
                       {t('Auto play')}
+                    </label>
+                    <label className="cue-toolbar-toggle">
+                      <input type="checkbox" checked={splitView} onChange={event => {
+                        setSplitView(event.target.checked)
+                        setTab('cues')
+                      }} />
+                      {t('Split view')}
                     </label>
                     {original && <button className="icon-button" aria-label={t('New playlist')} title={t('New playlist')}
                       disabled={savingPlaylist} onClick={() => selectPlaylist(null)}><ListPlus size={16} /></button>}
@@ -975,14 +1017,17 @@ function StudioWorkspace({ saved, workspaces, onWorkspacesChanged }: {
                 </div>
               </section>
 
-              <section {...workspaceTabs.panelProps('media', tab)} className="tool-panel" tabIndex={0}>
-                <MediaBrowser active={tab === 'media'} sources={project.sources} filter={mediaFilter} onFilterChange={setMediaFilter}
+              {splitView && <WorkspaceDivider width={cuePaneWidth} onResize={setCuePaneWidth} controls={workspaceTabs.panelId('cues')} />}
+
+              <section {...toolPanelProps('media')} className="tool-panel">
+                <MediaBrowser active={visibleTool === 'media'} sources={project.sources} filter={mediaFilter} onFilterChange={setMediaFilter}
                   view={mediaView} onViewChange={setMediaView} onAddFolder={addSource} onRemoveFolder={removeSource} busy={transmitting}
+                  onAdd={file => addWorkspaceItem(active.id, mediaCue(file))}
                   onPreview={setMediaSelection} onLive={file => void send(mediaCue(file), 'library')}
                   onCuePointerDown={drag.start} />
               </section>
 
-              <section {...workspaceTabs.panelProps('scripture', tab)} className="tool-panel scripture-panel" tabIndex={0}>
+              <section {...toolPanelProps('scripture')} className="tool-panel scripture-panel">
                 {scriptureEdit && (
                   <>
                     <div className="workspace-context">
@@ -990,22 +1035,23 @@ function StudioWorkspace({ saved, workspaces, onWorkspacesChanged }: {
                       <button type="button" className="button" onClick={() => finishCueEdit('scripture')}>{t('Cancel')}</button>
                     </div>
                     <ScriptureEditor key={scriptureEdit.id} existing={scriptureEdit}
-                      active={tab === 'scripture'} settingsRevision={bibleSettingsRevision} busy={transmitting}
+                      active={visibleTool === 'scripture'} settingsRevision={bibleSettingsRevision} busy={transmitting}
                       view={scriptureView} onViewChange={setScriptureView}
                       onSave={cue => saveItem(scriptureTarget.id, cue, scriptureEdit)} />
                   </>
                 )}
                 <div className="scripture-lookup" hidden={!!scriptureEdit}>
-                  <ScriptureEditor ref={scriptureLookup} active={tab === 'scripture' && !scriptureEdit} settingsRevision={bibleSettingsRevision} busy={transmitting}
+                  <ScriptureEditor ref={scriptureLookup} active={visibleTool === 'scripture' && !scriptureEdit} settingsRevision={bibleSettingsRevision} busy={transmitting}
                     view={scriptureView} onViewChange={setScriptureView}
+                    onAdd={cue => addWorkspaceItem(active.id, cue)}
                     onPreview={setVersePreview} onLive={cue => send(cue, 'library')}
                     onCuePointerDown={drag.start} />
                 </div>
               </section>
 
-              <section {...workspaceTabs.panelProps('text', tab)} className="tool-panel" tabIndex={0}>
+              <section {...toolPanelProps('text')} className="tool-panel">
                 <div hidden={textPanel.kind !== 'library'}>
-                  <TextSlideLibrary active={tab === 'text' && textPanel.kind === 'library'}
+                  <TextSlideLibrary active={visibleTool === 'text' && textPanel.kind === 'library'}
                     items={project.textLibrary} libraries={project.slideLibraries}
                     key={libraryLocation.revision} selectedId={libraryLocation.selectedId} initialFolder={libraryLocation.folder}
                     theme={textTheme} view={textLibraryView} onViewChange={setTextLibraryView} busy={transmitting}
@@ -1019,6 +1065,7 @@ function StudioWorkspace({ saved, workspaces, onWorkspacesChanged }: {
                       onCreate: folder => setTextPanel({ kind: 'saved-slide', folder }),
                       onRenameLibrary: folder => setTextPanel({ kind: 'rename-library', folder }),
                       onDeleteLibrary: folder => setEditor({ kind: 'delete-library', folder }),
+                      onAdd: (item, cueId) => addWorkspaceItem(active.id, copyLibraryTextSlide(item, cueId)),
                       onEdit: item => setTextPanel({ kind: 'saved-slide', folder: item.folder, existing: item.slide }),
                       onDelete: item => setEditor({ kind: 'delete-saved-slide', item }),
                       onPreview: setSlideSelection,

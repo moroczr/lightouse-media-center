@@ -5,7 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import * as bridge from '../src/shared/bridge'
 import { translate, writeLanguage } from '../src/shared/messages'
 import { LanguageProvider } from '../src/shared/i18n'
-import type { Project } from '../src/shared/model'
+import { flatten, type Project } from '../src/shared/model'
 import { SlideThemesProvider } from '../src/shared/SlideThemes'
 import Studio from '../src/studio/Studio'
 
@@ -240,6 +240,86 @@ it.each([
   }
 })
 
+it('keeps the active playlist and the selected browser visible in a resizable split view', async () => {
+  vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} })
+  Object.defineProperty(document, 'fonts', { configurable: true, value: { ready: Promise.resolve() } })
+  await bridge.present(null)
+  await bridge.saveProject({
+    ...saved,
+    playlists: [{ ...saved.playlists[0], children: [{ kind: 'text', id: 'welcome', title: 'Welcome',
+      entries: [{ id: 'welcome-entry', text: 'Welcome cue' }],
+    }] }],
+    slideLibraries: ['Songs'],
+    textLibrary: [{ folder: 'Songs', slide: { kind: 'text', id: 'song', title: 'Morning song',
+      entries: [{ id: 'song-entry', text: 'First verse' }],
+    } }],
+  })
+  await openStudio()
+  const click = async (target: HTMLElement) => { await act(async () => target.click()) }
+  const cuePanel = document.getElementById('workspace-panel-cues')!
+  const slidesPanel = document.getElementById('workspace-panel-text')!
+  const search = slidesPanel.querySelector<HTMLInputElement>('input[type="search"]')!
+  const toggle = Array.from(cuePanel.querySelectorAll<HTMLInputElement>('input[type="checkbox"]'))
+    .find(input => input.labels?.[0].textContent === 'Split view')!
+  expect(toggle.checked).toBe(false)
+  await click(container.querySelector<HTMLButtonElement>('.playlist-link[title="Saved service"]')!)
+  await click(button('Slides'))
+  await editSearch(search, 'Morning')
+  await click(button('Cue List'))
+  await click(toggle)
+
+  const tabNames = (label: string) => Array.from(
+    container.querySelectorAll(`[role="tablist"][aria-label="${label}"] [role="tab"]`), tab => tab.textContent,
+  )
+  expect(tabNames('Cue List')).toEqual(['Cue List'])
+  expect(tabNames('Browse cues')).toEqual(['Media', 'Bible lookup', 'Slides'])
+  expect(button('Slides').getAttribute('aria-selected')).toBe('true')
+  expect(cuePanel.hidden).toBe(false)
+  expect(slidesPanel.hidden).toBe(false)
+  expect(search.value).toBe('Morning')
+
+  await click(slidesPanel.querySelector<HTMLButtonElement>('[data-result-button][title="Morning song"]')!)
+  await click(slidesPanel.querySelector<HTMLButtonElement>('[data-result-button][title="First verse"]')!)
+  const preview = () => container.querySelector('.preview-panel--next .slide-text')?.textContent
+  expect(preview()).toBe('First verse')
+  await click(cuePanel.querySelector<HTMLButtonElement>('button[title^="Cue Welcome"]')!)
+  expect(preview()).toBe('Welcome cue')
+  expect(slidesPanel.hidden).toBe(false)
+
+  await press(button('Slides'), 'ArrowRight')
+  expect(button('Media').getAttribute('aria-selected')).toBe('true')
+  const divider = container.querySelector<HTMLElement>('[role="separator"]')!
+  const workspace = divider.parentElement!
+  const width = () => workspace.style.getPropertyValue('--cue-pane-width')
+  await press(divider, 'ArrowRight')
+  expect(width()).toBe('47%')
+  await press(divider, 'Home')
+  expect(width()).toBe('30%')
+
+  Object.defineProperty(workspace, 'clientWidth', { value: 1000 })
+  const capture = vi.fn()
+  divider.setPointerCapture = capture
+  const pointer = (type: string, clientX: number) => Object.assign(
+    new MouseEvent(type, { clientX, bubbles: true }), { isPrimary: true, pointerId: 1 },
+  )
+  await act(async () => divider.dispatchEvent(pointer('pointerdown', 300)))
+  await act(async () => divider.dispatchEvent(pointer('pointermove', 550)))
+  expect(capture).toHaveBeenCalledWith(1)
+  expect(width()).toBe('55%')
+
+  await click(toggle)
+  expect(tabNames('Presentation workspace')).toEqual(['Cue List', 'Media', 'Bible lookup', 'Slides'])
+  expect(cuePanel.hidden).toBe(false)
+  expect(slidesPanel.hidden).toBe(true)
+  expect(container.querySelector('[role="separator"]')).toBeNull()
+
+  await click(toggle)
+  expect(width()).toBe('55%')
+  expect(button('Media').getAttribute('aria-selected')).toBe('true')
+  expect(document.getElementById('workspace-panel-text')).toBe(slidesPanel)
+  expect(cuePanel.textContent).toContain('Welcome cue')
+})
+
 it('browses saved media libraries in Add cue and adds the selected file to the playlist', async () => {
   const file = { kind: 'audio', name: 'Morning', path: '/audio/morning.mp3' } as const
   const scan = vi.spyOn(bridge, 'listMedia').mockImplementation(async source => source.id === 'audio' ? [file] : [])
@@ -278,6 +358,90 @@ it('browses saved media libraries in Add cue and adds the selected file to the p
     { kind: 'audio', title: 'Morning', path: file.path },
   ] })
   expect(button('Save').disabled).toBe(true)
+})
+
+it.each(['add icon', 'drag and drop'] as const)('adds media, Bible verses and slides to the active playlist using %s', async method => {
+  vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} })
+  Object.defineProperty(document, 'fonts', { configurable: true, value: { ready: Promise.resolve() } })
+  await bridge.present(null)
+  await bridge.saveProject({ ...saved, slideLibraries: ['Songs'], textLibrary: [{
+    folder: 'Songs',
+    slide: {
+      kind: 'text', id: 'song', title: 'Morning song', captionFromFirstEntry: true,
+      entries: [
+        { id: 'caption', text: 'Morning song' }, { id: 'one', text: 'First verse' }, { id: 'two', text: 'Second verse' },
+      ],
+    },
+  }] })
+  vi.spyOn(bridge, 'listMedia').mockResolvedValue([{ name: 'Morning.mp3', kind: 'audio', path: '/audio/morning.mp3' }])
+  vi.spyOn(bridge.bible, 'settings').mockResolvedValue({
+    defaultId: 'test', databases: [{ id: 'test', name: 'Test', enabled: true, fileName: null }],
+  })
+  vi.spyOn(bridge.bible, 'books').mockResolvedValue([{ id: 'GEN', name: 'Genesis', chapters: 1 }])
+  vi.spyOn(bridge.bible, 'verses').mockResolvedValue([{ verse: 1, text: 'First' }, { verse: 2, text: 'Second' }])
+  await openStudio()
+  const click = async (target: HTMLButtonElement) => { await act(async () => target.click()) }
+  await click(container.querySelector<HTMLButtonElement>('.playlist-link[title="Saved service"]')!)
+  await click(button('Media'))
+  await click(container.querySelector<HTMLButtonElement>('#workspace-panel-media [data-result-button][title="Audio"]')!)
+  const cuePanel = document.getElementById('workspace-panel-cues')!
+  document.elementFromPoint ??= () => null
+  const hitTest = vi.spyOn(document, 'elementFromPoint')
+  async function add(name: string, row: HTMLButtonElement, target = cuePanel) {
+    if (method === 'add icon') return click(button(`Add ${name} to playlist`))
+    const pointer = (type: string, clientX: number) => row.dispatchEvent(Object.assign(
+      new MouseEvent(type, { clientX, bubbles: true, cancelable: true }),
+      { isPrimary: true, pointerId: 1, pointerType: 'mouse' },
+    ))
+    row.setPointerCapture = vi.fn()
+    hitTest.mockReturnValue(target)
+    await act(async () => pointer('pointerdown', 0))
+    await act(async () => pointer('pointermove', 30))
+    expect(container.querySelector('[data-playlist-drop="playlist"]')).toBeTruthy()
+    await act(async () => pointer('pointerup', 30))
+    expect(container.querySelector('[data-playlist-drop]')).toBeNull()
+  }
+
+  await add('Morning.mp3', container.querySelector<HTMLButtonElement>('[data-result-button][title="/audio/morning.mp3"]')!, button('Cue List'))
+  expect(button('Media').getAttribute('aria-selected')).toBe('true')
+  if (method === 'drag and drop') {
+    await click(button('Cue List'))
+    const toggle = Array.from(cuePanel.querySelectorAll<HTMLInputElement>('input[type="checkbox"]'))
+      .find(input => input.labels?.[0].textContent === 'Split view')!
+    await click(toggle)
+  }
+
+  await click(button('Bible lookup'))
+  await editSearch(container.querySelector<HTMLInputElement>('#workspace-panel-scripture [role="combobox"]')!, 'Genesis 1:1')
+  const verse = button('Add Genesis 1:2 to playlist').closest('li')!.querySelector<HTMLButtonElement>('[data-result-button]')!
+  await add('Genesis 1:2', verse)
+
+  await click(button('Slides'))
+  const slideRow = (title: string) => container.querySelector<HTMLButtonElement>(`#workspace-panel-text [data-result-button][title="${title}"]`)!
+  await click(slideRow('Songs'))
+  const addSet = button('Add Morning song to playlist')
+  expect(addSet.parentElement).toBe(button('Edit slide Morning song').parentElement)
+  expect(addSet.parentElement).toBe(button('Delete slide Morning song').parentElement)
+  await add('Morning song', slideRow('Morning song'))
+  await click(slideRow('Morning song'))
+  await add('Second verse', slideRow('Second verse'))
+  expect((await bridge.getStage()).cue).toBeNull()
+  expect((await bridge.loadProject())?.playlists).toEqual(saved.playlists)
+
+  await click(button('Cue List'))
+  await openDialog('Save')
+  await click(button('Save changes'))
+  const [playlist] = (await bridge.loadProject())!.playlists
+  expect(playlist.id).toBe('service')
+  const cues = flatten(playlist.children)
+  expect(cues).toMatchObject([
+    { kind: 'audio', title: 'Morning', path: '/audio/morning.mp3' },
+    { kind: 'scripture', reference: { translation: 'test', book: 'GEN', chapter: 1, verse: 2 } },
+    { kind: 'text', text: 'First verse', caption: 'Morning song' },
+    { kind: 'text', text: 'Second verse', caption: 'Morning song' },
+    { kind: 'text', text: 'Second verse', caption: 'Morning song' },
+  ])
+  expect(new Set(cues.map(cue => cue.id)).size).toBe(cues.length)
 })
 
 it('confirms changes to saved playlists and retains the draft after a failed save', async () => {

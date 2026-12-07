@@ -31,7 +31,7 @@ function fileLocation(file: MediaFile, source: Source) {
   return [source.name, ...folders].join(' / ')
 }
 
-export function MediaBrowser({ sources, filter, onFilterChange, view, onViewChange, onAddFolder, onRemoveFolder, active = true, busy, onSave, onPreview, onLive, onCuePointerDown }: {
+export function MediaBrowser({ sources, filter, onFilterChange, view, onViewChange, onAddFolder, onRemoveFolder, active = true, busy, onSave, onAdd, onPreview, onLive, onCuePointerDown }: {
   sources: Source[];
   filter: MediaFilter;
   onFilterChange: (filter: MediaFilter) => void;
@@ -42,6 +42,7 @@ export function MediaBrowser({ sources, filter, onFilterChange, view, onViewChan
   active?: boolean;
   busy: boolean;
   onSave?: (file: MediaFile) => void;
+  onAdd?: (file: MediaFile) => void;
   onPreview?: (file: MediaFile | undefined) => void;
   onLive?: (file: MediaFile) => void;
   onCuePointerDown?: CueDragStart;
@@ -138,6 +139,7 @@ export function MediaBrowser({ sources, filter, onFilterChange, view, onViewChan
         ...common, title: item.path, description: item.location, kind: item.kind,
         icon: <ItemIcon kind={item.kind} size={grid ? 28 : 16} />,
         badge: item.kind === 'audio' ? t('Audio') : undefined,
+        add: onAdd && (() => onAdd(item)),
         pick: onSave && (() => onSave(item)), live: onLive && (() => onLive(item)),
       }
     }),

@@ -40,6 +40,7 @@ type TextLibraryActions =
     onRenameLibrary: (folder: string) => void
     onDeleteLibrary: (folder: string) => void
     onEdit: (item: LibraryTextSlide) => void
+    onAdd: (item: LibraryTextSlide, cueId?: string) => void
     onDelete: (item: LibraryTextSlide) => void
     onPreview: (selection: LibrarySlideSelection | undefined) => void
     onLive: (selection: LibrarySlideSelection) => void
@@ -127,6 +128,7 @@ export function TextSlideLibrary({
       }
       if (row.kind === 'entry') return {
         ...appearance, label: row.cue.title, title: row.cue.text || row.cue.title, description: t('Slide {number}', { number: row.index + 1 }),
+        add: opened && actions.kind === 'browse' ? () => actions.onAdd(opened, row.cue.id) : undefined,
         kind: 'text', live: opened && actions.kind === 'browse' ? () => actions.onLive({ item: opened, index: row.index }) : undefined,
       }
       const { item } = row
@@ -137,7 +139,7 @@ export function TextSlideLibrary({
       }
       if (actions.kind === 'pick') return { ...details, pick: () => actions.onAdd(item) }
       return {
-        ...details, open: () => openLocation(item.folder, item),
+        ...details, kind: 'text', open: () => openLocation(item.folder, item), add: () => actions.onAdd(item),
         actions: <>
           <RowAction icon={Pencil} label={t('Edit slide {name}', { name })} disabled={busy} onClick={() => actions.onEdit(item)} />
           <RowAction icon={Trash2} label={t('Delete slide {name}', { name })} disabled={busy} danger onClick={() => actions.onDelete(item)} />

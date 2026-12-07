@@ -1,11 +1,14 @@
 import { useCallback, useEffect, useRef, useState, type MouseEvent, type PointerEvent } from 'react'
 import type { ItemKind } from '../shared/model'
 
-export type CueDropTarget = 'live' | 'next'
+export type PreviewDropTarget = 'live' | 'next'
+export type CueDropTarget = PreviewDropTarget | 'playlist'
+
+const browserAction = { live: 'live', next: 'preview', playlist: 'add' } as const
 
 export type CueDragItem = { title: string; kind: ItemKind } & (
   | { cueId: string }
-  | { preview: () => void; live: () => void }
+  | { preview?: () => void; live?: () => void; add?: () => void }
 )
 
 export type CueDragStart = (event: PointerEvent<HTMLButtonElement>, item: CueDragItem) => void
@@ -21,7 +24,7 @@ interface CueDrag {
 function targetAt(event: PointerEvent): CueDropTarget | null {
   const screen = document.elementFromPoint(event.clientX, event.clientY)?.closest('[data-cue-drop-target]')
   const target = screen?.getAttribute('data-cue-drop-target')
-  return target === 'live' || target === 'next' ? target : null
+  return target === 'live' || target === 'next' || target === 'playlist' ? target : null
 }
 
 function positionPreview(element: HTMLDivElement, { x, y }: { x: number; y: number }) {
@@ -34,7 +37,7 @@ function positionPreview(element: HTMLDivElement, { x, y }: { x: number; y: numb
   element.style.transform = `translate3d(${left}px, ${top}px, 0)`
 }
 
-export function useCueDrag(onDrop: (id: string, target: CueDropTarget) => void) {
+export function useCueDrag(onDrop: (id: string, target: PreviewDropTarget) => void) {
   const drag = useRef<CueDrag | null>(null)
   const suppressClick = useRef(false)
   const previewElement = useRef<HTMLDivElement | null>(null)
@@ -65,6 +68,13 @@ export function useCueDrag(onDrop: (id: string, target: CueDropTarget) => void) 
     drag.current = { item, pointerId: event.pointerId, x: event.clientX, y: event.clientY, started: false }
   }
 
+  function actionFor(item: CueDragItem, target: CueDropTarget) {
+    if ('cueId' in item) {
+      return target === 'playlist' ? undefined : () => onDrop(item.cueId, target)
+    }
+    return item[browserAction[target]]
+  }
+
   function move(event: PointerEvent) {
     const current = drag.current
     if (!current || current.pointerId !== event.pointerId) return
@@ -74,8 +84,9 @@ export function useCueDrag(onDrop: (id: string, target: CueDropTarget) => void) 
     current.y = event.clientY
     if (previewElement.current) positionPreview(previewElement.current, current)
 
-    const target = targetAt(event)
     const item = current.item
+    const destination = targetAt(event)
+    const target = destination && actionFor(item, destination) ? destination : null
     setPreview(previous => previous?.item === item && previous.target === target ? previous : { item, target })
   }
 
@@ -88,11 +99,7 @@ export function useCueDrag(onDrop: (id: string, target: CueDropTarget) => void) 
     setPreview(null)
     if (event.type === 'pointerup') {
       const destination = targetAt(event)
-      if (!destination) return
-      const { item } = current
-      if ('cueId' in item) onDrop(item.cueId, destination)
-      else if (destination === 'next') item.preview()
-      else item.live()
+      if (destination) actionFor(current.item, destination)?.()
     }
   }
 

@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, type KeyboardEvent, type PointerEvent, type ReactNode, type Ref } from 'react'
-import { ChevronRight } from 'lucide-react'
+import { ChevronRight, ListPlus } from 'lucide-react'
 import { COMMAND_KEY } from '../shared/commandKey'
 import { useLanguage } from '../shared/i18n'
 import type { ItemKind } from '../shared/model'
@@ -16,10 +16,12 @@ export type BrowserItem = {
   thumbnail?: ReactNode
   badge?: string
   actions?: ReactNode
+  add?: () => void
+  kind?: ItemKind
   select: () => void
 } & (
-  | { open: () => void; live?: never; pick?: never; kind?: never }
-  | { open?: never; live?: () => void; pick?: () => void; kind?: ItemKind }
+  | { open: () => void; live?: never; pick?: never }
+  | { open?: never; live?: () => void; pick?: () => void }
 )
 
 type BrowserOptions = {
@@ -123,14 +125,17 @@ export function ResultBrowser({ browser, variant = 'catalog', className = '', la
     <ul className={`${listClass} ${className}`.trim()} ref={listRef} aria-label={label} aria-busy={loading}>
       {items.map((item, index) => {
         const selected = index === selectedIndex
-        const { live, kind } = item
-        const startDrag = !disabled && live && kind && onCuePointerDown
-          ? (event: PointerEvent<HTMLButtonElement>) => onCuePointerDown(event, { title: item.label, kind, preview: item.select, live })
+        const { add, live, kind } = item
+        const hasActions = item.actions || add || live
+        const startDrag = !disabled && (live || add) && kind && onCuePointerDown
+          ? (event: PointerEvent<HTMLButtonElement>) => onCuePointerDown(event, {
+            title: item.label, kind, preview: live && item.select, live, add,
+          })
           : undefined
-        const send = live && <SendToKioskButton name={item.label} disabled={disabled} onClick={live} />
+        const addLabel = add && t('Add {name} to playlist', { name: item.label })
         const text = <><strong>{item.label}</strong>{item.description && <span>{item.description}</span>}</>
         return (
-          <li key={item.key} className={thumbnail ? 'text-library-row' : live ? 'result-with-send' : undefined}
+          <li key={item.key} className={thumbnail ? 'text-library-row' : hasActions ? 'result-with-actions' : undefined}
             onFocus={() => browser.onResultFocus(index)}>
             {grid && item.thumbnail && <div className="text-library-thumbnail" aria-hidden="true">{item.thumbnail}</div>}
             <button type="button" data-result-button="" data-selected={selected ? '' : undefined} className={layout.button + (startDrag ? ' cue-draggable' : '')}
@@ -160,9 +165,14 @@ export function ResultBrowser({ browser, variant = 'catalog', className = '', la
               {item.badge && <span className="media-result-type">{item.badge}</span>}
               {item.open && <ChevronRight className="media-folder-chevron" size={15} aria-hidden="true" />}
             </button>
-            {thumbnail && (item.actions || send)
-              ? <div className="text-library-row-actions" role="group" aria-label={t('Actions for {name}', { name: item.label })}>{item.actions}{send}</div>
-              : <>{item.actions}{send}</>}
+            {hasActions && (
+              <div className="result-actions" role="group" aria-label={t('Actions for {name}', { name: item.label })}>
+                {add && <button type="button" className="icon-button" disabled={disabled}
+                  title={addLabel} aria-label={addLabel} onClick={add}><ListPlus size={15} aria-hidden="true" /></button>}
+                {item.actions}
+                {live && <SendToKioskButton name={item.label} disabled={disabled} onClick={live} />}
+              </div>
+            )}
           </li>
         )
       })}
