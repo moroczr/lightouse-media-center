@@ -194,7 +194,8 @@ export function Preview(props: PreviewProps) {
       <section className="preview-panel preview-panel--live" aria-labelledby="live-heading">
         <CueDropScreen target={props.busy ? undefined : 'live'} active={props.dropTarget === 'live'} prompt={t('Drop to go live')}>
           <h2 id="live-heading" className="preview-label">{t('Live')}</h2>
-          <Audience key={stage.revision} cue={audience} background={props.background} stage={props.kiosk ? stage : { ...stage, playing: false }} />
+          <Audience key={stage.revision} cue={audience} background={props.background}
+            stage={props.kiosk ? stage : { ...stage, playing: false }} mirrorVideo={props.kiosk} />
           <button type="button" className="button preview-blackout" aria-label={t('Blackout')} aria-pressed={stage.blackout}
             onClick={props.onBlackout} aria-keyshortcuts={`${COMMAND_KEY.aria}+Shift+B`} title={t('Toggle blackout ({shortcut})', { shortcut: `${COMMAND_KEY.label}+Shift+B` })}><Ban size={16} aria-hidden="true" /><span>{t('Blackout')}</span></button>
         </CueDropScreen>

@@ -102,6 +102,86 @@ it('previews an opened image and sends it to both live screens as a still cue', 
   await act(async () => { await bridge.setBlackout(false) })
 })
 
+it('mirrors live video as small frames and stops capturing when the mirror is hidden or blacked out', async () => {
+  class MirrorChannel {
+    static peers = new Set<MirrorChannel>()
+    onmessage?: (event: { data: unknown }) => void
+
+    constructor(private name: string) { MirrorChannel.peers.add(this) }
+    postMessage(data: unknown) {
+      for (const peer of MirrorChannel.peers) {
+        if (peer !== this && peer.name === this.name) peer.onmessage?.({ data })
+      }
+    }
+    close() { MirrorChannel.peers.delete(this) }
+  }
+
+  vi.stubGlobal('BroadcastChannel', MirrorChannel)
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+  try {
+    const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(false)
+    vi.spyOn(bridge, 'isKioskOpen').mockResolvedValue(true)
+    vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue()
+    vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => {})
+    const drawImage = vi.fn()
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext')
+      .mockReturnValue({ drawImage } as unknown as CanvasRenderingContext2D)
+    vi.spyOn(HTMLCanvasElement.prototype, 'toBlob')
+      .mockImplementation(callback => callback(new Blob(['frame'], { type: 'image/jpeg' })))
+    let frames = 0
+    const revokeObjectURL = vi.fn()
+    vi.stubGlobal('URL', class extends URL {
+      static createObjectURL = () => `blob:http://localhost/${++frames}`
+      static revokeObjectURL = revokeObjectURL
+    })
+    const tick = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms) })
+    const live = () => container.querySelector('.preview-panel--live')!
+    const frame = () => live().querySelector('img[alt="4K clip"]')
+    await render(<><Studio /><Kiosk /></>)
+    await act(async () => {
+      await bridge.present({ id: 'clip', kind: 'video', title: '4K clip', url: 'blob:http://localhost/clip' })
+    })
+
+    expect(live().querySelector('video')).toBeNull()
+    const video = container.querySelector<HTMLVideoElement>('.audience--output video')!
+    expect(video).toBeTruthy()
+    Object.defineProperties(video, {
+      videoWidth: { value: 3840 }, videoHeight: { value: 2160 }, readyState: { value: 2 },
+    })
+    video.currentTime = 1
+    await tick(32)
+    expect(drawImage).not.toHaveBeenCalled()
+    await tick(2)
+    expect(drawImage).toHaveBeenLastCalledWith(video, 0, 0, 320, 180)
+    expect(frame()?.getAttribute('src')).toBe('blob:http://localhost/1')
+    await tick(500)
+    expect(drawImage).toHaveBeenCalledOnce()
+
+    await act(async () => container.querySelector<HTMLButtonElement>('[aria-label="Pause media"]')!.click())
+    expect((await bridge.getStage()).playing).toBe(false)
+    hidden.mockReturnValue(true)
+    await act(async () => document.dispatchEvent(new Event('visibilitychange')))
+    video.currentTime = 3
+    await tick(500)
+    expect(drawImage).toHaveBeenCalledOnce()
+
+    hidden.mockReturnValue(false)
+    await act(async () => document.dispatchEvent(new Event('visibilitychange')))
+    expect(frame()?.getAttribute('src')).toBe('blob:http://localhost/2')
+    expect(revokeObjectURL).toHaveBeenCalledWith('blob:http://localhost/1')
+    await act(async () => { await bridge.setBlackout(true) })
+    await tick(500)
+    expect(frame()).toBeNull()
+    expect(drawImage).toHaveBeenCalledTimes(2)
+    expect(revokeObjectURL).toHaveBeenCalledWith('blob:http://localhost/2')
+    expect(container.querySelector('.audience--output video')).toBe(video)
+    await act(async () => { await bridge.present(null); await bridge.setBlackout(false) })
+  } finally {
+    await act(async () => root.render(null))
+    vi.useRealTimers()
+  }
+})
+
 it('auto plays the cue list after media finishes and cancels the still timer when unchecked', async () => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] })
   const kiosk = new BroadcastChannel('lighthouse-stage')

@@ -378,6 +378,7 @@ const hungarian = {
   'Create a library to save text slides.': 'A szöveges diák mentéséhez hozz létre egy könyvtárat.',
   'Saving text slide library…': 'Szöveges diák könyvtárának mentése…',
   'Edit': 'Szerkesztés',
+  'Waiting for video…': 'Várakozás a videóra…',
   'Preview unavailable': 'Az előnézet nem érhető el',
   'Playback could not start. Try Play or check the file format.': 'Nem sikerült elindítani a lejátszást. Próbáld meg újra, vagy ellenőrizd a fájlformátumot.',
   'The media file could not be played on this device.': 'A médiafájlt nem sikerült lejátszani ezen az eszközön.',

@@ -3,6 +3,7 @@ import { ImageOff, Monitor, Video } from 'lucide-react'
 import { useLanguage } from './i18n'
 import { reportPlayback } from './bridge'
 import { useSlideThemes } from './SlideThemes'
+import { LiveVideoMirror, useLiveVideoSource } from './LiveVideoMirror'
 import { isBuiltInTheme, type AudienceCue, type Stage } from './model'
 
 function SlideText({ cue }: { cue: Extract<AudienceCue, { text: string }> }) {
@@ -63,6 +64,7 @@ interface AudienceProps {
   stage?: Stage
   background?: string
   output?: boolean
+  mirrorVideo?: boolean
 }
 
 const equalizerHeights = [38, 58, 81, 64, 92, 72, 100, 83, 60, 77, 49, 32]
@@ -83,7 +85,7 @@ function fadeGain(from: number, to: number, apply: (value: number) => void, fini
   return () => window.clearInterval(timer)
 }
 
-export function Audience({ cue, stage, background, output = false }: AudienceProps) {
+export function Audience({ cue, stage, background, output = false, mirrorVideo = false }: AudienceProps) {
   const { t } = useLanguage()
   const media = useRef<HTMLMediaElement | null>(null)
   const gain = useRef(0)
@@ -103,6 +105,8 @@ export function Audience({ cue, stage, background, output = false }: AudiencePro
   const shouldPlay = playing && (output || !blackout)
   const position = stage?.position ?? 0
   const [previewError, setPreviewError] = useState(false)
+  const videoToMirror = output && cue?.kind === 'video' && !blackout && !stage?.error ? cue.id : undefined
+  useLiveVideoSource(media, revision, videoToMirror)
 
   function setPosition(element: HTMLMediaElement, requested: number) {
     const target = Number.isFinite(element.duration) ? Math.min(requested, element.duration) : requested
@@ -240,8 +244,12 @@ export function Audience({ cue, stage, background, output = false }: AudiencePro
       )}
       {cue?.kind === 'video' && (
         <>
-          <video {...mediaProps} src={cue.url} muted={!output} playsInline />
-          {previewError && !output && <div className="slide-empty slide-overlay"><Video size={24} /><span>{t('Preview unavailable')}</span></div>}
+          {mirrorVideo
+            ? !blackout && !stage?.error && <LiveVideoMirror revision={revision} cueId={cue.id} title={cue.title} />
+            : <video {...mediaProps} crossOrigin={output ? 'anonymous' : undefined} src={cue.url} muted={!output} playsInline />}
+          {!output && (mirrorVideo ? !blackout && stage?.error : previewError) && (
+            <div className="slide-empty slide-overlay"><Video size={24} /><span>{t('Preview unavailable')}</span></div>
+          )}
         </>
       )}
       {cue?.kind === 'audio' && <>
