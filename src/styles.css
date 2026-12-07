@@ -467,8 +467,7 @@ button.icon-button:disabled { opacity: .35; }
 .cue-expand { display: grid; place-items: center; border: 0; background: transparent; color: var(--soft); border-radius: 4px; padding: 0; width: 19px; height: 26px; flex: 0 0 auto; }
 .cue-expand:hover { color: var(--ink); background: var(--hover); }
 .cue-select { display: flex; align-items: center; text-align: left; gap: 9px; flex: 1; min-width: 0; min-height: 29px; padding: 0; background: none; border: 0; border-radius: 6px; }
-.cue-draggable { cursor: grab; -webkit-user-select: none; user-select: none; }
-.cue-draggable:active,
+.cue-draggable { cursor: default; -webkit-user-select: none; user-select: none; }
 .studio-shell.studio-shell--dragging * { cursor: grabbing; }
 [data-playlist-drop] [data-cue-drop-target="playlist"] {
   outline: 1px dashed var(--accent-border-strong); outline-offset: -2px;
