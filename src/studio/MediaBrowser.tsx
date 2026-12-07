@@ -193,8 +193,14 @@ export function MediaBrowser({ sources, filter, onFilterChange, view, onViewChan
             onChange={event => { browser.cancelPendingFocus(); setQuery(event.target.value) }} />
         </label>
         {onAddFolder && <div className="media-tools">
-          <button className="button" disabled={picking} onClick={() => void pick('file')}><FolderOpen size={16} /> {t('Open file')}</button>
-          <button className="button" disabled={picking} onClick={() => void pick('folder')}><FolderPlus size={16} /> {t('Add folder')}</button>
+          <button type="button" className="icon-button" aria-label={t('Open file')} title={t('Open file')}
+            disabled={picking} onClick={() => void pick('file')}>
+            <FolderOpen size={16} aria-hidden="true" />
+          </button>
+          <button type="button" className="icon-button" aria-label={t('Add folder')} title={t('Add folder')}
+            disabled={picking} onClick={() => void pick('folder')}>
+            <FolderPlus size={16} aria-hidden="true" />
+          </button>
         </div>}
       </div>
 

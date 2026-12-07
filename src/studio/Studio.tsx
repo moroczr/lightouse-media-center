@@ -3,7 +3,8 @@ import { invoke } from '@tauri-apps/api/core'
 import { useEffect, useEffectEvent, useMemo, useRef, useState, type CSSProperties } from 'react'
 import {
   BookOpen, ChevronDown, ChevronLeft, ChevronRight, CircleAlert, Image as ImageIcon, LibraryBig, ListMusic, ListPlus,
-  Monitor, MonitorOff, PanelLeftClose, PanelLeftOpen, Pencil, Play, Plus, RadioTower, Save, Settings, Trash2, Type, X,
+  Monitor, MonitorOff, Paintbrush, PanelLeftClose, PanelLeftOpen, Pencil, Play, Plus, RadioTower, Save, Settings,
+  Trash2, Type, X,
 } from 'lucide-react'
 import { COMMAND_KEY } from '../shared/commandKey'
 import { useLanguage } from '../shared/i18n'
@@ -1021,12 +1022,18 @@ function StudioWorkspace({ saved, workspaces, onWorkspacesChanged }: {
                     </label>
                     {original && <button className="icon-button" aria-label={t('New playlist')} title={t('New playlist')}
                       disabled={savingPlaylist} onClick={() => selectPlaylist(null)}><ListPlus size={16} /></button>}
-                    <button className="button" disabled={!active.children.length || savingPlaylist}
-                      onClick={() => setEditor({ kind: 'remove-all' })}>{t('Remove all')}</button>
-                    <button className="button" disabled={!dirty || savingPlaylist} onClick={() => setEditor({ kind: 'save-playlist' })}>
-                      <Save size={15} />{t('Save')}</button>
-                    <button className="button" aria-haspopup="dialog" disabled={savingPlaylist}
-                      onClick={() => openCuePicker(active.id)}><Plus size={16} />{t('Add cue')}</button>
+                    <button type="button" className="icon-button" aria-label={t('Remove all')} title={t('Remove all')}
+                      disabled={!active.children.length || savingPlaylist} onClick={() => setEditor({ kind: 'remove-all' })}>
+                      <Paintbrush size={16} aria-hidden="true" />
+                    </button>
+                    <button type="button" className="icon-button" aria-label={t('Save')} title={t('Save')}
+                      disabled={!dirty || savingPlaylist} onClick={() => setEditor({ kind: 'save-playlist' })}>
+                      <Save size={16} aria-hidden="true" />
+                    </button>
+                    <button type="button" className="icon-button" aria-label={t('Add cue')} title={t('Add cue')}
+                      aria-haspopup="dialog" disabled={savingPlaylist} onClick={() => openCuePicker(active.id)}>
+                      <Plus size={16} aria-hidden="true" />
+                    </button>
                   </div>
                 </div>
                 <div className="cue-scroll">

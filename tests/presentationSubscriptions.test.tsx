@@ -82,7 +82,8 @@ it('previews an opened image and sends it to both live screens as a still cue', 
   await render(<><Studio /><Kiosk /></>)
   await act(async () => container.querySelector<HTMLButtonElement>('#workspace-tab-media')!.click())
   const panel = container.querySelector('#workspace-panel-media')!
-  const button = (text: string) => Array.from(panel.querySelectorAll('button')).find(el => el.textContent?.trim() === text)!
+  const button = (label: string) => Array.from(panel.querySelectorAll('button')).find(el =>
+    (el.getAttribute('aria-label') ?? el.textContent?.trim()) === label)!
   await act(async () => button('Images').click())
   await act(async () => button('Open file').click())
   const input = document.querySelector<HTMLInputElement>('input[type="file"]')!

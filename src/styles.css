@@ -433,7 +433,6 @@ button.icon-button:disabled { opacity: .35; }
 .cue-toolbar-actions { flex-wrap: wrap; margin-inline-start: auto; }
 .cue-toolbar-toggle { display: inline-flex; align-items: center; gap: 5px; padding-inline: 4px; font-size: 12px; cursor: pointer; }
 .cue-toolbar-toggle input { margin: 0; accent-color: var(--accent); }
-.cue-toolbar .button { min-height: 30px; }
 .tool-panel { overflow: auto; overscroll-behavior: contain; scroll-padding-bottom: 68px; }
 .tool-panel :is(.editor-form > .dialog-actions, .editor > .dialog-actions, .media-footer) {
   position: sticky; bottom: -12px; z-index: 2; padding-block: 8px;
