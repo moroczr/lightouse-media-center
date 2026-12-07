@@ -7,7 +7,7 @@ import {
 } from './model'
 import { formatScriptureCue, readAdjacentVerses, verseLabel } from './scripture'
 import { readLanguage, translate, type Message } from './messages'
-import { createVerseSearch, type BibleVerseRow } from './verseSearch'
+import { startVerseSearchWorker, type BibleData } from './verseSearchWorker'
 
 export const desktop = isTauri()
 function dialogLabels(title: Message, filter?: Message) {
@@ -30,44 +30,57 @@ const browserUrls = new Map<string, string>()
 let popup: Window | null = null
 let browserStage: Stage = { ...emptyStage, fade: !desktop && localStorage.getItem(fadeKey) === 'true' }
 
-type BibleData = { books: Book[]; verses: BibleVerseRow[] }
-type VerseSearch = ReturnType<typeof createVerseSearch>
 type VerseSearchEntry = {
   translation: string
-  source: Promise<BibleData> | VerseSearch
+  source: Promise<BibleData> | ReturnType<typeof startVerseSearchWorker>
   pending: number
 }
 
 let verseSearch: VerseSearchEntry | undefined
 
+function releaseSearchEntry(entry: VerseSearchEntry) {
+  if (entry.pending > 0) return
+  if ('dispose' in entry.source) {
+    if (verseSearch !== entry) entry.source.dispose()
+  } else if (verseSearch === entry) {
+    verseSearch = undefined
+  }
+}
+
 function clearSearchCache(translation?: string) {
-  if (translation === undefined || verseSearch?.translation === translation) verseSearch = undefined
+  const entry = verseSearch
+  if (entry && (translation === undefined || entry.translation === translation)) {
+    verseSearch = undefined
+    releaseSearchEntry(entry)
+  }
 }
 
 async function searchVerseText(translation: string, query: string, signal?: AbortSignal) {
   if (signal?.aborted) return []
   if (verseSearch?.translation !== translation) {
+    clearSearchCache()
     verseSearch = {
       translation, source: invoke<BibleData>('bible_search_data', { translation }), pending: 0,
     }
   }
 
   const entry = verseSearch
-  if (typeof entry.source === 'function') return entry.source(query)
-
   entry.pending++
   try {
-    const { books, verses } = await entry.source
-    if (signal?.aborted) return []
-    // In-flight callers share this entry even if the cache has moved on to another translation.
-    if (typeof entry.source !== 'function') entry.source = createVerseSearch(books, verses)
-    return entry.source(query)
+    if (entry.source instanceof Promise) {
+      const data = await entry.source
+      if (signal?.aborted) return []
+      // In-flight callers share this worker even if the cache has moved on to another translation.
+      if (entry.source instanceof Promise) {
+        entry.source = startVerseSearchWorker(data, () => {
+          if (verseSearch === entry) clearSearchCache()
+        })
+      }
+    }
+    return await entry.source.search(query, signal)
   } finally {
     entry.pending--
-    // A failed or abandoned load must not retain the corpus or prevent a retry.
-    if (entry.pending === 0 && verseSearch === entry && typeof entry.source !== 'function') {
-      verseSearch = undefined
-    }
+    releaseSearchEntry(entry)
   }
 }
 
