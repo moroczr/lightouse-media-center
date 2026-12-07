@@ -8,6 +8,8 @@ import { LanguageProvider } from './shared/i18n'
 import { SlideThemesProvider } from './shared/SlideThemes'
 import './styles.css'
 
+document.addEventListener('contextmenu', event => event.preventDefault(), { capture: true })
+
 const root = createRoot(document.getElementById('root')!)
 root.render(
   <LanguageProvider>
