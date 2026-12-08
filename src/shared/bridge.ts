@@ -2,7 +2,7 @@ import { invoke, isTauri } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 import { addBrowserSlideBackground, loadBrowserSlideSettings, saveBrowserDefaultSlideTheme } from './browserSlideSettings'
 import {
-  type AudienceCue, type AudienceTextCue, type BibleCatalog, type BibleDownloadProgress, type BiblePreferences, type BibleSettings, type Book, type Cue, type Display, type Group, type BackgroundImage, type MediaFile, type PlaybackAction, type Project,
+  type AudienceCue, type AudienceTextCue, type BibleCatalog, type BibleDownloadProgress, type BiblePreferences, type BibleSettings, type Book, type Cue, type Display, type Group, type BackgroundImage, type MediaEntry, type MediaFile, type PlaybackAction, type Project,
   type Reference, type SavedProject, type SlideKind, type SlideSettings, type Source, type Stage, type TextCue, type Theme, type Verse, emptyStage, hasPlayback, normalizeProject,
 } from './model'
 import { formatScriptureCue, readAdjacentVerses, verseLabel } from './scripture'
@@ -26,6 +26,7 @@ const slideSettingsEvent = 'slide-settings-updated'
 const stageEvent = 'lighthouse-stage'
 const channel = desktop ? null : new BroadcastChannel(stageEvent)
 const browserFiles = new Map<string, { file: File; media: MediaFile }>()
+const browserFolders = new Map<string, Set<string>>()
 const browserUrls = new Map<string, string>()
 let popup: Window | null = null
 let browserStage: Stage = { ...emptyStage, fade: !desktop && localStorage.getItem(fadeKey) === 'true' }
@@ -428,8 +429,10 @@ function registerFile(file: File, scope: string): MediaFile | null {
   const extension = file.name.slice(file.name.lastIndexOf('.')).toLowerCase()
   const kind = mediaKinds.find(kind => extensions[kind].includes(extension))
   if (!kind) return null
-  const path = `${scope}/${file.webkitRelativePath || file.name}`
-  const media = { name: file.name, kind, path }
+  const pickedPath = file.webkitRelativePath
+  const path = `${scope}/${pickedPath || file.name}`
+  const relativePath = pickedPath ? pickedPath.slice(pickedPath.indexOf('/') + 1) : undefined
+  const media = { name: file.name, kind, path, relativePath }
   browserFiles.set(path, { file, media })
   return media
 }
@@ -453,15 +456,24 @@ export async function pickFolder(title: Message = 'Add a media source') {
   if (!files.length) return null
   const name = files[0].webkitRelativePath.split('/')[0]
   const id = crypto.randomUUID()
-  files.forEach(file => registerFile(file, id))
+  const folders = new Set<string>()
+  for (const file of files) {
+    const parent = file.webkitRelativePath.split('/').slice(1, -1).join('/')
+    if (parent) folders.add(parent)
+    registerFile(file, id)
+  }
+  browserFolders.set(id, folders)
   return { id, name, path: id }
 }
 
-export async function listMedia(source: Source) {
-  if (desktop) return invoke<MediaFile[]>('list_media', { path: source.path })
-  return Array.from(browserFiles.values(), entry => entry.media)
+export async function listMedia(source: Source): Promise<MediaEntry[]> {
+  if (desktop) return invoke<MediaEntry[]>('list_media', { path: source.path })
+  const folders = Array.from(browserFolders.get(source.path) ?? [], relativePath => ({
+    kind: 'folder' as const, relativePath,
+  }))
+  const files = Array.from(browserFiles.values(), entry => entry.media)
     .filter(file => file.path.startsWith(`${source.path}/`))
-    .sort((a, b) => a.name.localeCompare(b.name))
+  return [...folders, ...files]
 }
 
 async function mediaUrl(path: string) {

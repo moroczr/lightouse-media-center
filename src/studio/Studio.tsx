@@ -801,11 +801,11 @@ function StudioWorkspace({ saved, workspaces, onWorkspacesChanged }: {
 
   async function addSource() {
     const source = await pickFolder()
-    if (source) {
-      setProject(current => current.sources.some(item => item.path === source.path)
-        ? current
-        : { ...current, sources: [...current.sources, source] })
-    }
+    if (!source) return false
+    setProject(current => current.sources.some(item => item.path === source.path)
+      ? current
+      : { ...current, sources: [...current.sources, source] })
+    return true
   }
 
   function removeSource(id: string) {

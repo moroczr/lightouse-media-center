@@ -105,6 +105,8 @@ export interface MediaFile {
   path: string
 }
 
+export type MediaEntry = MediaFile | { kind: 'folder'; relativePath: string }
+
 interface ItemBase {
   id: string
   title: string

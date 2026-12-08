@@ -91,6 +91,17 @@ pub struct MediaFile {
     path: String,
 }
 
+#[derive(Serialize)]
+#[serde(untagged)]
+pub enum MediaEntry {
+    File(MediaFile),
+    Folder {
+        kind: &'static str,
+        #[serde(rename = "relativePath")]
+        relative_path: String,
+    },
+}
+
 #[derive(Clone, Deserialize, Serialize)]
 pub struct BackgroundImage {
     name: String,
@@ -665,7 +676,7 @@ pub async fn list_media(
     window: WebviewWindow,
     library: State<'_, Library>,
     path: String,
-) -> CommandResult<Vec<MediaFile>> {
+) -> CommandResult<Vec<MediaEntry>> {
     studio_only(&window)?;
     let folder = dunce::canonicalize(&path).map_err(|_| "The media source is unavailable.")?;
     let approved = library.picks()?.folders.contains(&folder)
@@ -673,7 +684,15 @@ pub async fn list_media(
     if !approved {
         return Err("Add this folder as a media source first.".into());
     }
-    let mut files = scan_media_folder(&folder)?;
+    let mut entries = Vec::new();
+    let mut files = scan_media_tree(&folder, |directory| {
+        if let Ok(relative_path) = relative_path(directory, &folder) {
+            entries.push(MediaEntry::Folder {
+                kind: "folder",
+                relative_path,
+            });
+        }
+    })?;
     if let Some(project) = library.project()? {
         if let Some(src) = project["sources"]
             .as_array()
@@ -687,7 +706,8 @@ pub async fn list_media(
             }
         }
     }
-    Ok(files)
+    entries.extend(files.into_iter().map(MediaEntry::File));
+    Ok(entries)
 }
 
 fn relative_path(path: &Path, root: &Path) -> CommandResult<String> {
@@ -700,6 +720,13 @@ fn relative_path(path: &Path, root: &Path) -> CommandResult<String> {
 }
 
 fn scan_media_folder(folder: &Path) -> CommandResult<Vec<MediaFile>> {
+    scan_media_tree(folder, |_| {})
+}
+
+fn scan_media_tree(
+    folder: &Path,
+    mut on_directory: impl FnMut(&Path),
+) -> CommandResult<Vec<MediaFile>> {
     let mut files = Vec::new();
     let mut pending = vec![folder.to_owned()];
     while let Some(directory) = pending.pop() {
@@ -713,7 +740,9 @@ fn scan_media_folder(folder: &Path) -> CommandResult<Vec<MediaFile>> {
                 continue;
             };
             if kind.is_dir() {
-                pending.push(entry.path());
+                let path = entry.path();
+                on_directory(&path);
+                pending.push(path);
             } else if kind.is_file() {
                 let path = entry.path();
                 if let Some(mut item) = media_file(&path) {
@@ -765,6 +794,32 @@ pub async fn authorize_media(
 #[cfg(test)]
 mod media_tests {
     use super::*;
+
+    #[test]
+    fn scans_media_and_reports_empty_and_nested_folders() {
+        let library = tempfile::tempdir().unwrap();
+        let root = library.path();
+        fs::create_dir_all(root.join("Services/Evening")).unwrap();
+        fs::create_dir(root.join("Empty")).unwrap();
+        fs::write(root.join("Welcome.png"), b"image").unwrap();
+        fs::write(root.join("Services/Evening/Closing.mp3"), b"audio").unwrap();
+        fs::write(root.join("Services/Notes.txt"), b"notes").unwrap();
+
+        let mut directories = Vec::new();
+        let files = scan_media_tree(root, |directory| {
+            directories.push(relative_path(directory, root).unwrap());
+        })
+        .unwrap();
+        directories.sort();
+        assert_eq!(directories, ["Empty", "Services", "Services/Evening"]);
+        assert_eq!(
+            files
+                .iter()
+                .filter_map(|file| file.relative_path.as_deref())
+                .collect::<Vec<_>>(),
+            ["Services/Evening/Closing.mp3", "Welcome.png"]
+        );
+    }
 
     #[test]
     fn recognizes_images_and_restores_file_access_from_nested_playlists() {

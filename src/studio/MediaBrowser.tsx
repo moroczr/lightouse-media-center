@@ -1,9 +1,9 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import { ChevronRight, CircleAlert, Folder, FolderOpen, FolderPlus, Search, Trash2 } from 'lucide-react'
 import { useLanguage } from '../shared/i18n'
 import { translateError, type Message } from '../shared/messages'
 import { desktop, listMedia, pickMedia } from '../shared/bridge'
-import { type MediaFile, type Source } from '../shared/model'
+import type { MediaEntry, MediaFile, Source } from '../shared/model'
 import { ItemIcon } from './CueList'
 import { AddToPlaylistButton } from './Editors'
 import { ResultBrowser, useResultBrowser, type BrowserItem } from './ResultBrowser'
@@ -11,8 +11,10 @@ import { ViewModeSwitch, type ViewMode } from './ViewModeSwitch'
 import type { CueDragStart } from './useCueDrag'
 
 export type MediaFilter = 'all' | MediaFile['kind']
-type CatalogItem = MediaFile & { location: string }
-type MediaLocation = { kind: 'source'; id: string } | { kind: 'file'; file: MediaFile }
+type CatalogFile = MediaFile & { folder: string; location: string }
+type CatalogFolder = { kind: 'folder'; source: Source; folder: string; name: string }
+type LibraryCatalog = { source: Source; folders: Set<string>; files: CatalogFile[] }
+type MediaLocation = { kind: 'source'; id: string; folder: string } | { kind: 'file'; file: MediaFile }
 
 const filters: { value: MediaFilter; label: Message }[] = [
   { value: 'all', label: 'All media' },
@@ -23,12 +25,33 @@ const filters: { value: MediaFilter; label: Message }[] = [
 
 const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' })
 
-function fileLocation(file: MediaFile, source: Source) {
-  if (file.relativePath) return [source.name, ...file.relativePath.split('/').slice(0, -1)].join(' / ')
-  const relative = file.path.slice(source.path.length)
-  // Browser picks use scope/source-name/folders/filename.
-  const folders = relative.split('/').filter(Boolean).slice(1, -1)
-  return [source.name, ...folders].join(' / ')
+function parentFolder(path: string) {
+  return path.slice(0, Math.max(0, path.lastIndexOf('/')))
+}
+
+function folderLabel(source: Source, folder: string) {
+  return folder ? `${source.name} / ${folder.replaceAll('/', ' / ')}` : source.name
+}
+
+function folderRow(source: Source, folder: string): CatalogFolder {
+  return { kind: 'folder', source, folder, name: folder ? folder.slice(folder.lastIndexOf('/') + 1) : source.name }
+}
+
+function rowKey(item: CatalogFile | CatalogFolder) {
+  return item.kind === 'folder' ? JSON.stringify([item.source.id, item.folder]) : item.path
+}
+
+function buildCatalog(source: Source, entries: MediaEntry[]): LibraryCatalog {
+  const folders = new Set<string>()
+  const files: CatalogFile[] = []
+  for (const entry of entries) {
+    const folder = entry.kind === 'folder' ? entry.relativePath : parentFolder(entry.relativePath ?? entry.name)
+    for (let path = folder; path && !folders.has(path); path = parentFolder(path)) {
+      folders.add(path)
+    }
+    if (entry.kind !== 'folder') files.push({ ...entry, folder, location: folderLabel(source, folder) })
+  }
+  return { source, folders, files }
 }
 
 export function MediaBrowser({ sources, filter, onFilterChange, view, onViewChange, onAddFolder, onRemoveFolder, active = true, busy, onSave, onAdd, onPreview, onLive, onCuePointerDown }: {
@@ -37,7 +60,7 @@ export function MediaBrowser({ sources, filter, onFilterChange, view, onViewChan
   onFilterChange: (filter: MediaFilter) => void;
   view: ViewMode;
   onViewChange: (view: ViewMode) => void;
-  onAddFolder?: () => Promise<void>;
+  onAddFolder?: () => Promise<boolean>;
   onRemoveFolder?: (source: Source) => void;
   active?: boolean;
   busy: boolean;
@@ -50,13 +73,14 @@ export function MediaBrowser({ sources, filter, onFilterChange, view, onViewChan
   const { t } = useLanguage()
   const grid = view === 'grid'
   const [query, setQuery] = useState('')
-  const [selectedPath, setSelectedPath] = useState<string>()
+  const [selectionKey, setSelectionKey] = useState<string>()
   const [location, setLocation] = useState<MediaLocation>()
   const [picking, setPicking] = useState(false)
   const [pickerError, setPickerError] = useState('')
   const searchInput = useRef<HTMLInputElement>(null)
-  const [catalog, setCatalog] = useState<{ sources: Source[]; items: CatalogItem[]; unavailable: string[] }>()
+  const [catalog, setCatalog] = useState<{ sources: Source[]; libraries: LibraryCatalog[]; unavailable: string[] }>()
   const source = location?.kind === 'source' ? sources.find(source => source.id === location.id) : undefined
+  const folder = location?.kind === 'source' && source ? location.folder : ''
   const openedFile = location?.kind === 'file' ? location.file : undefined
   const atRoot = !source && !openedFile
   const searchAllSources = atRoot && !!query.trim()
@@ -68,7 +92,7 @@ export function MediaBrowser({ sources, filter, onFilterChange, view, onViewChan
   useEffect(() => {
     if (location?.kind === 'source' && !source) {
       setLocation(undefined)
-      setSelectedPath(undefined)
+      setSelectionKey(undefined)
       setQuery('')
     }
   }, [location, source])
@@ -76,46 +100,59 @@ export function MediaBrowser({ sources, filter, onFilterChange, view, onViewChan
   useEffect(() => {
     if (!scanSources.length) return
     let active = true
-    void Promise.allSettled(scanSources.map(listMedia)).then(results => {
+    void Promise.allSettled(scanSources.map(source => listMedia(source))).then(results => {
       if (!active) return
-      const items = new Map<string, CatalogItem>()
+      const libraries: LibraryCatalog[] = []
       const unavailable: string[] = []
       results.forEach((result, index) => {
         const source = scanSources[index]
-        if (result.status === 'rejected') {
-          unavailable.push(source.name)
-          return
-        }
-        for (const file of result.value) {
-          if (!items.has(file.path)) items.set(file.path, { ...file, location: fileLocation(file, source) })
-        }
+        if (result.status === 'fulfilled') libraries.push(buildCatalog(source, result.value))
+        else unavailable.push(source.name)
       })
-      const sorted = [...items.values()].sort((a, b) => collator.compare(a.name, b.name) || collator.compare(a.location, b.location))
-      setCatalog({ sources: scanSources, items: sorted, unavailable })
+      setCatalog({ sources: scanSources, libraries, unavailable })
     })
     return () => { active = false }
   }, [scanSources])
 
   const current = catalog?.sources === scanSources ? catalog : undefined
   const loading = scanSources.length > 0 && !current
-  const shown = useMemo((): (CatalogItem | Source)[] => {
+  const shown = useMemo(() => {
     const search = query.trim().toLocaleLowerCase()
     const matches = (value: string) => value.toLocaleLowerCase().includes(search)
+    const inScope = (path: string) => search
+      ? !folder || path === folder || path.startsWith(`${folder}/`)
+      : path === folder
     const folders = atRoot
-      ? sources.filter(folder => matches(folder.name) || (desktop && matches(folder.path)))
-        .sort((a, b) => collator.compare(a.name, b.name) || collator.compare(a.path, b.path))
+      ? sources.filter(source => matches(source.name) || (desktop && matches(source.path))).map(source => folderRow(source, ''))
       : []
-    if (atRoot && !search) return folders
+    const files = new Map<string, CatalogFile>()
 
-    const items = openedFile ? [{ ...openedFile, location: t('Opened file') }] : current?.items ?? []
-    const files = items.filter(file => (
-      (filter === 'all' || file.kind === filter) && (matches(file.name) || matches(file.location))
-    ))
-    return [...folders, ...files]
-  }, [atRoot, current, filter, openedFile, query, sources, t])
-  const selectedIndex = shown.findIndex(item => item.path === selectedPath)
+    function addFile(file: CatalogFile) {
+      if ((filter === 'all' || filter === file.kind) && (matches(file.name) || matches(file.location))
+        && !files.has(file.path)) files.set(file.path, file)
+    }
+
+    for (const library of current?.libraries ?? []) {
+      for (const path of library.folders) {
+        if (path === folder || !inScope(search ? path : parentFolder(path))) continue
+        const row = folderRow(library.source, path)
+        if (matches(row.name)) folders.push(row)
+      }
+      for (const file of library.files) {
+        if (inScope(file.folder)) addFile(file)
+      }
+    }
+    if (openedFile) addFile({ ...openedFile, folder: '', location: t('Opened file') })
+
+    folders.sort((a, b) => collator.compare(a.name, b.name)
+      || collator.compare(folderLabel(a.source, a.folder), folderLabel(b.source, b.folder))
+      || collator.compare(a.source.path, b.source.path))
+    return [...folders, ...[...files.values()].sort((a, b) =>
+      collator.compare(a.name, b.name) || collator.compare(a.location, b.location))]
+  }, [atRoot, current, filter, folder, openedFile, query, sources, t])
+  const selectedIndex = shown.findIndex(item => rowKey(item) === selectionKey)
   const selection = shown[selectedIndex]
-  const selected = selection && 'kind' in selection ? selection : undefined
+  const selected = selection?.kind === 'folder' ? undefined : selection
   const canAct = !!selected && !busy && !picking
 
   useEffect(() => {
@@ -129,16 +166,21 @@ export function MediaBrowser({ sources, filter, onFilterChange, view, onViewChan
   const browser = useResultBrowser({
     selectedIndex, grid, loading, active, disabled: busy || picking,
     items: shown.map((item): BrowserItem => {
-      const common = { key: item.path, label: item.name, select: () => setSelectedPath(item.path) }
-      if (!('kind' in item)) {
+      const key = rowKey(item)
+      const common = { key, label: item.name, select: () => setSelectionKey(key) }
+      if (item.kind === 'folder') {
         const removeLabel = t('Remove source {name}', { name: item.name })
+        const label = folderLabel(item.source, item.folder)
         return {
-          ...common, title: desktop ? item.path : item.name, description: desktop ? item.path : t('Folder'),
+          ...common,
+          title: !item.folder && desktop ? item.source.path : item.name,
+          description: item.folder ? (query.trim() ? label : t('Folder')) : desktop ? item.source.path : t('Folder'),
           icon: <span className="item-icon media-folder-icon"><Folder size={grid ? 30 : 18} aria-hidden="true" /></span>,
-          open: () => openLocation({ kind: 'source', id: item.id }),
-          actions: onRemoveFolder && (
+          open: () => openLocation({ kind: 'source', id: item.source.id, folder: item.folder }),
+          openOnClick: !!item.folder,
+          actions: !item.folder && onRemoveFolder && (
             <button type="button" className="icon-button media-source-remove" disabled={busy || picking}
-              title={removeLabel} aria-label={removeLabel} aria-haspopup="dialog" onClick={() => onRemoveFolder(item)}>
+              title={removeLabel} aria-label={removeLabel} aria-haspopup="dialog" onClick={() => onRemoveFolder(item.source)}>
               <Trash2 size={15} aria-hidden="true" />
             </button>
           ),
@@ -157,7 +199,7 @@ export function MediaBrowser({ sources, filter, onFilterChange, view, onViewChan
   function openLocation(next?: MediaLocation) {
     browser.cancelPendingFocus()
     setLocation(next)
-    setSelectedPath(next?.kind === 'file' ? next.file.path : undefined)
+    setSelectionKey(next?.kind === 'file' ? next.file.path : undefined)
     setQuery('')
     searchInput.current?.focus({ preventScroll: true })
   }
@@ -167,7 +209,7 @@ export function MediaBrowser({ sources, filter, onFilterChange, view, onViewChan
     setPicking(true)
     try {
       if (action === 'folder') {
-        await onAddFolder?.()
+        if (await onAddFolder?.()) openLocation()
       } else {
         const file = await pickMedia(filter === 'all' ? undefined : filter)
         if (file) openLocation({ kind: 'file', file })
@@ -209,7 +251,20 @@ export function MediaBrowser({ sources, filter, onFilterChange, view, onViewChan
           {atRoot ? <span aria-current="location">{t('Media sources')}</span> : <>
             <button type="button" className="button button-quiet" onClick={() => openLocation()}>{t('Media sources')}</button>
             <ChevronRight size={14} aria-hidden="true" />
-            <span aria-current="location" title={source?.name}>{source?.name ?? t('Opened file')}</span>
+            {source ? (
+              [source.name, ...(folder ? folder.split('/') : [])].map((name, index, parts) => {
+                const path = parts.slice(1, index + 1).join('/')
+                return (
+                  <Fragment key={path}>
+                    {index > 0 && <ChevronRight size={14} aria-hidden="true" />}
+                    {path === folder ? <span aria-current="location" title={name}>{name}</span> : (
+                      <button type="button" className="button button-quiet" title={name}
+                        onClick={() => openLocation({ kind: 'source', id: source.id, folder: path })}>{name}</button>
+                    )}
+                  </Fragment>
+                )
+              })
+            ) : <span aria-current="location">{t('Opened file')}</span>}
           </>}
         </nav>
         <div className="media-segment" role="group" aria-label={t('Media type')}>

@@ -406,8 +406,8 @@ it('starts a fresh Bible search with either displayed shortcut, including in the
 it('searches all media libraries from the root and only the current subtree inside a library', async () => {
   const sources = [source, { id: 'video', name: 'Video', path: '/video' }]
   const scan = vi.spyOn(bridge, 'listMedia').mockImplementation(async library => library.id === 'music'
-    ? [{ name: 'Morning song', kind: 'audio', path: '/music/Music/Services/Morning.mp3' }]
-    : [{ name: 'Morning film', kind: 'video', path: '/video/Video/Services/Morning.mp4' }])
+    ? [{ name: 'Morning song', kind: 'audio', relativePath: 'Services/Morning.mp3', path: '/music/Services/Morning.mp3' }]
+    : [{ name: 'Morning film', kind: 'video', relativePath: 'Services/Morning.mp4', path: '/video/Services/Morning.mp4' }])
   const live = vi.fn()
   await render(<MediaBrowser sources={sources} filter="all" onFilterChange={vi.fn()}
     view="list" onViewChange={vi.fn()} busy={false} onLive={live} />)
@@ -425,8 +425,9 @@ it('searches all media libraries from the root and only the current subtree insi
   await type('morning')
   expect(labels()).toEqual(['Morning film', 'Morning song'])
   await type('services')
-  expect(labels()).toEqual(['Morning film', 'Morning song'])
+  expect(labels()).toEqual(['Services', 'Services', 'Morning film', 'Morning song'])
   expect(scan).toHaveBeenCalledTimes(2)
+  await type('morning')
   expect(await press('ArrowDown')).toBe(true)
   expect(document.activeElement?.textContent).toContain('Morning film')
   expect(await press('Enter', { ctrlKey: true })).toBe(true)
@@ -440,6 +441,71 @@ it('searches all media libraries from the root and only the current subtree insi
   expect(labels()).toEqual([])
   expect(await press('ArrowDown')).toBe(false)
   expect(document.activeElement).toBe(search)
+})
+
+it('browses immediate media folder contents and searches the active subtree', async () => {
+  const song = (name: string, relativePath: string, path = `/music/${relativePath}`) => ({
+    kind: 'audio' as const, name, relativePath, path,
+  })
+  const closing = song('Closing.mp3', 'Services/Evening/Closing.mp3', '/retained/Closing.mp3')
+  const scan = vi.spyOn(bridge, 'listMedia').mockResolvedValue([
+    { kind: 'folder', relativePath: 'Services/Empty' },
+    song('Opening.mp3', 'Opening.mp3'),
+    song('Welcome.mp3', 'Services/Welcome.mp3'),
+    closing,
+    song('Welcome archive.mp3', 'Services-old/Welcome archive.mp3'),
+  ])
+  const add = vi.fn()
+  await render(<MediaBrowser sources={[source]} filter="all" onFilterChange={vi.fn()}
+    view="list" onViewChange={vi.fn()} busy={false} onSave={add} />)
+
+  const search = container.querySelector<HTMLInputElement>('input[type="search"]')!
+  const rows = () => Array.from(container.querySelectorAll<HTMLButtonElement>('[data-result-button]'))
+  const names = () => rows().map(row => row.querySelector('strong')?.textContent)
+  const currentFolder = () => container.querySelector('[aria-current="location"]')?.textContent
+  const navigateBack = async (label: string) => {
+    const parent = Array.from(container.querySelectorAll<HTMLButtonElement>('nav button')).find(button => button.textContent === label)!
+    await act(async () => parent.click())
+  }
+  async function type(value: string) {
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(search, value)
+      search.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+  }
+
+  expect(names()).toEqual(['Music'])
+  await act(async () => rows()[0].click())
+  expect(currentFolder()).toBe('Music')
+  expect(names()).toEqual(['Services', 'Services-old', 'Opening.mp3'])
+  await clickResult(rows()[0], 1)
+  expect(currentFolder()).toBe('Services')
+  expect(names()).toEqual(['Empty', 'Evening', 'Welcome.mp3'])
+  await clickResult(rows()[0], 1)
+  expect(currentFolder()).toBe('Empty')
+  expect(names()).toEqual([])
+  await navigateBack('Services')
+
+  await type('welcome')
+  expect(names()).toEqual(['Welcome.mp3'])
+  await type('closing')
+  expect(names()).toEqual(['Closing.mp3'])
+  await type('evening')
+  expect(names()).toEqual(['Evening', 'Closing.mp3'])
+  await press('ArrowDown')
+  await act(async () => (document.activeElement as HTMLButtonElement).click())
+  expect(currentFolder()).toBe('Evening')
+  expect(search.value).toBe('')
+  expect(names()).toEqual(['Closing.mp3'])
+  await press('ArrowDown')
+  await press('Enter')
+  expect(add).toHaveBeenCalledExactlyOnceWith(expect.objectContaining(closing))
+  expect(scan).toHaveBeenCalledExactlyOnceWith(source)
+
+  await navigateBack('Music')
+  expect(names()).toEqual(['Services', 'Services-old', 'Opening.mp3'])
+  await navigateBack('Media sources')
+  expect(names()).toEqual(['Music'])
 })
 
 it.each(['keep the query', 'edit the query', 'move focus'])(

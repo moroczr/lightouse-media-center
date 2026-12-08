@@ -20,8 +20,8 @@ export type BrowserItem = {
   kind?: ItemKind
   select: () => void
 } & (
-  | { open: () => void; live?: never; pick?: never }
-  | { open?: never; live?: () => void; pick?: () => void }
+  | { open: () => void; openOnClick?: boolean; live?: never; pick?: never }
+  | { open?: never; openOnClick?: never; live?: () => void; pick?: () => void }
 )
 
 type BrowserOptions = {
@@ -146,8 +146,8 @@ export function ResultBrowser({ browser, variant = 'catalog', className = '', la
                 // Extra clicks in the same sequence may land on a new row after opening a folder.
                 if (event.detail > 1 && firstClick.current !== event.currentTarget) return
                 firstClick.current = event.currentTarget
-                if (item.open && event.detail === 0) {
-                  // Keyboard and assistive technology activate the native button with a zero-detail click.
+                // Native keyboard and assistive technology activation has a click detail of zero.
+                if (item.open && (item.openOnClick || event.detail === 0)) {
                   item.open()
                   return
                 }

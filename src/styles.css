@@ -758,7 +758,7 @@ button.icon-button:disabled { opacity: .35; }
 .cue-workspace--split .media-toolbar .search-box { flex-basis: 140px; }
 .media-tools, .media-options { flex-wrap: wrap; }
 .media-path {
-  display: flex; align-items: center; min-width: 0; gap: 5px; margin-inline-end: auto;
+  display: flex; flex-wrap: wrap; align-items: center; min-width: 0; gap: 5px; margin-inline-end: auto;
   color: var(--muted); font-size: 12px; font-weight: 700;
 }
 .media-path .button { min-height: 28px; padding-inline: 5px; }
