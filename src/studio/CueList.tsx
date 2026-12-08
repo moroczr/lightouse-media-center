@@ -1,4 +1,5 @@
 import { useEffect, useRef, type ReactNode } from 'react'
+import { flushSync } from 'react-dom'
 import {
   ArrowDown, ArrowUp, BookOpen, ChevronDown, ChevronRight, Clapperboard,
   Ellipsis, Folder, Image, ListMusic, Music2, Pencil, Plus, Trash2, Type,
@@ -141,6 +142,11 @@ function CueRow({ item, depth, subtitle, cues, position, previousId, nextId, pro
   const next = contains(props.selectedId)
   const draggable = !!(cueId || previousId || nextId)
 
+  function move(side: CueListPlacement['side']) {
+    const anchorId = side === 'before' ? previousId : nextId
+    if (anchorId !== undefined) props.onMove(position, { anchorId, side })
+  }
+
   return (
     <div className={`cue-row${current ? ' cue-row--current' : ''}${next ? ' cue-row--next' : ''}`}
       style={{ '--depth': depth } as React.CSSProperties}
@@ -156,7 +162,20 @@ function CueRow({ item, depth, subtitle, cues, position, previousId, nextId, pro
         aria-current={current ? true : undefined}
         title={t(cueId ? 'Cue {name} (double-click to go live)' : 'Cue {name}', { name: item.title })}
         onPointerDown={draggable ? event => props.onCuePointerDown(event, { cueId, position, title: item.title, kind: item.kind }) : undefined}
-        onClick={() => props.onCue(cueId, cues ? item.id : undefined)}
+        aria-keyshortcuts="Control+ArrowUp Control+ArrowDown Meta+ArrowUp Meta+ArrowDown"
+        onClick={event => {
+          event.currentTarget.focus()
+          props.onCue(cueId, cues ? item.id : undefined)
+        }}
+        onKeyDown={event => {
+          if (event.ctrlKey === event.metaKey || event.shiftKey || event.altKey || event.nativeEvent.isComposing) return
+          if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return
+          event.preventDefault()
+          const button = event.currentTarget
+          flushSync(() => move(event.key === 'ArrowUp' ? 'before' : 'after'))
+          // A DOM move can blur the button. Keep it focused for the next keypress.
+          button.focus()
+        }}
         onDoubleClick={cueId ? () => props.onGoLive(cueId) : undefined}
       >
         <ItemIcon kind={item.kind} />
@@ -168,12 +187,12 @@ function CueRow({ item, depth, subtitle, cues, position, previousId, nextId, pro
       <div className="cue-move-buttons">
         <button type="button" className="icon-button" disabled={previousId === undefined}
           aria-label={t('Move {label} up', { label: item.title })} title={t('Move up')}
-          onClick={() => previousId !== undefined && props.onMove(position, { anchorId: previousId, side: 'before' })}>
+          onClick={() => move('before')}>
           <ArrowUp size={14} aria-hidden="true" />
         </button>
         <button type="button" className="icon-button" disabled={nextId === undefined}
           aria-label={t('Move {label} down', { label: item.title })} title={t('Move down')}
-          onClick={() => nextId !== undefined && props.onMove(position, { anchorId: nextId, side: 'after' })}>
+          onClick={() => move('after')}>
           <ArrowDown size={14} aria-hidden="true" />
         </button>
       </div>

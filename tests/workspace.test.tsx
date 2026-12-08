@@ -576,6 +576,19 @@ it('reorders cue rows, nested playlists, and slides with arrows and before-or-af
     bounds.mockRestore()
   }
 
+  const opening = row('opening').querySelector<HTMLButtonElement>('.cue-select')!
+  await click(opening)
+  for (const modifiers of [{ ctrlKey: true }, { metaKey: true }]) {
+    expect(await press(document.activeElement!, 'ArrowUp', modifiers)).toBe(true)
+    expect(order('service')[0]).toBe('opening')
+    expect(await press(document.activeElement!, 'ArrowDown', modifiers)).toBe(true)
+    expect(order('service').slice(0, 2)).toEqual(['group', 'opening'])
+    expect(document.activeElement).toBe(opening)
+    expect(await press(document.activeElement!, 'ArrowUp', modifiers)).toBe(true)
+    expect(order('service').slice(0, 2)).toEqual(['opening', 'group'])
+    expect(document.activeElement).toBe(opening)
+  }
+
   expect(button('Move Opening up').disabled).toBe(true)
   expect(button('Move Closing down').disabled).toBe(true)
   await click(button('Move Closing up'))
