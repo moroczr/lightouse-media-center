@@ -6,6 +6,7 @@ import {
 } from 'lucide-react'
 import { useLanguage } from '../shared/i18n'
 import { flatten, kindNames, textSlideCues, type Cue, type Group, type Item, type ItemKind } from '../shared/model'
+import { rowNavigationIndex } from './rowNavigation'
 import type { CueDragStart, CueListPlacement, CueListPosition, MoveCue } from './useCueDrag'
 
 export const itemIcons = {
@@ -163,7 +164,7 @@ function CueRow({ item, depth, subtitle, cues, position, previousId, nextId, pro
         title={t(cueId ? 'Cue {name} (double-click to go live)' : 'Cue {name}', { name: item.title })}
         onPointerDown={draggable ? event => props.onCuePointerDown(event, { cueId, position, title: item.title, kind: item.kind }) : undefined}
         data-cue-id={cueId}
-        aria-keyshortcuts="ArrowUp ArrowDown Control+ArrowUp Control+ArrowDown Meta+ArrowUp Meta+ArrowDown"
+        aria-keyshortcuts="ArrowUp ArrowDown PageUp PageDown Home End Control+ArrowUp Control+ArrowDown Meta+ArrowUp Meta+ArrowDown"
         onClick={event => {
           event.currentTarget.focus()
           props.onCue(cueId, cues ? item.id : undefined)
@@ -259,15 +260,16 @@ export function CueList(props: CueListProps) {
   }
   function navigate(event: KeyboardEvent<HTMLUListElement>) {
     if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey || event.nativeEvent.isComposing) return
-    if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return
     if (!(event.target instanceof HTMLButtonElement) || !event.target.matches('.cue-select')) return
 
-    event.preventDefault()
     const rows = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('.cue-select'))
     const index = rows.indexOf(event.target)
-    const next = rows[index + (event.key === 'ArrowUp' ? -1 : 1)]
-    if (!next) return
+    const nextIndex = rowNavigationIndex(event.key, rows, index)
+    if (nextIndex === undefined) return
+    event.preventDefault()
+    if (nextIndex === index) return
 
+    const next = rows[nextIndex]
     next.focus()
     if (next.dataset.cueId !== undefined) props.onCue(next.dataset.cueId)
   }

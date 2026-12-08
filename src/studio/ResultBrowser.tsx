@@ -55,7 +55,7 @@ export function useResultBrowser(options: BrowserOptions) {
     pendingFocus.current = null
   }
 
-  // Honor Down Arrow once the current search has rendered any results.
+  // Honor a request to enter the results once the current search has loaded.
   useLayoutEffect(() => {
     const input = pendingFocus.current
     if (!input || (loading && !items.length)) return
@@ -66,8 +66,7 @@ export function useResultBrowser(options: BrowserOptions) {
 
   function onSearchKeyDown(event: KeyboardEvent<HTMLInputElement>) {
     if (event.defaultPrevented || event.nativeEvent.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
-    if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return
-    if (event.key === 'ArrowDown' && loading && !items.length) {
+    if ((event.key === 'ArrowDown' || event.key === 'PageDown') && loading && !items.length) {
       event.preventDefault()
       pendingFocus.current = event.currentTarget
       return

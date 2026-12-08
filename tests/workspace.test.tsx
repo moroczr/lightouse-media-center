@@ -571,7 +571,21 @@ it('navigates visible cue rows with plain arrows and updates the queued cue', as
   expectQueued('closing')
 
   await act(async () => button('Expand Group').click())
-  await act(async () => row('closing').focus())
+  const scroll = container.querySelector<HTMLElement>('.cue-scroll')!
+  scroll.style.overflowY = 'auto'
+  vi.spyOn(scroll, 'clientHeight', 'get').mockReturnValue(80)
+  for (const [index, id] of ['opening', 'group', 'one', 'two', 'closing'].entries()) {
+    vi.spyOn(row(id), 'getBoundingClientRect').mockReturnValue(new DOMRect(0, index * 36, 200, 36))
+  }
+  expect(await press(document.activeElement!, 'Home')).toBe(true)
+  expectQueued('opening')
+  expect(await press(document.activeElement!, 'PageDown')).toBe(true)
+  expectQueued('one')
+  expect(await press(document.activeElement!, 'PageUp')).toBe(true)
+  expectQueued('opening')
+  expect(await press(document.activeElement!, 'End')).toBe(true)
+  expectQueued('closing')
+
   await press(document.activeElement!, 'ArrowUp')
   expectQueued('two')
   await press(document.activeElement!, 'ArrowUp')
