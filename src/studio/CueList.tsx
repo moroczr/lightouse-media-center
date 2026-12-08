@@ -1,4 +1,4 @@
-import { useEffect, useRef, type ReactNode } from 'react'
+import { useEffect, useRef, type KeyboardEvent, type ReactNode } from 'react'
 import { flushSync } from 'react-dom'
 import {
   ArrowDown, ArrowUp, BookOpen, ChevronDown, ChevronRight, Clapperboard,
@@ -162,7 +162,8 @@ function CueRow({ item, depth, subtitle, cues, position, previousId, nextId, pro
         aria-current={current ? true : undefined}
         title={t(cueId ? 'Cue {name} (double-click to go live)' : 'Cue {name}', { name: item.title })}
         onPointerDown={draggable ? event => props.onCuePointerDown(event, { cueId, position, title: item.title, kind: item.kind }) : undefined}
-        aria-keyshortcuts="Control+ArrowUp Control+ArrowDown Meta+ArrowUp Meta+ArrowDown"
+        data-cue-id={cueId}
+        aria-keyshortcuts="ArrowUp ArrowDown Control+ArrowUp Control+ArrowDown Meta+ArrowUp Meta+ArrowDown"
         onClick={event => {
           event.currentTarget.focus()
           props.onCue(cueId, cues ? item.id : undefined)
@@ -201,10 +202,15 @@ function CueRow({ item, depth, subtitle, cues, position, previousId, nextId, pro
   )
 }
 
-function GroupRows({ group, depth, props }: { group: Group; depth: number; props: CueListProps }) {
+function GroupRows({ group, depth, props, onKeyDown }: {
+  group: Group
+  depth: number
+  props: CueListProps
+  onKeyDown?: (event: KeyboardEvent<HTMLUListElement>) => void
+}) {
   const { t } = useLanguage()
   return (
-    <ul className="cue-rows">
+    <ul className="cue-rows" onKeyDown={onKeyDown}>
       {group.children.map((item, index) => {
         const cues = item.kind === 'playlist' ? flatten(item.children)
           : item.kind === 'text' ? textSlideCues(item) : undefined
@@ -251,5 +257,20 @@ export function CueList(props: CueListProps) {
   if (!props.root.children.length) {
     return <div className="empty-list"><ListMusic size={27} /><p>{t('This playlist is empty')}</p></div>
   }
-  return <GroupRows group={props.root} depth={0} props={props} />
+  function navigate(event: KeyboardEvent<HTMLUListElement>) {
+    if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey || event.nativeEvent.isComposing) return
+    if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return
+    if (!(event.target instanceof HTMLButtonElement) || !event.target.matches('.cue-select')) return
+
+    event.preventDefault()
+    const rows = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('.cue-select'))
+    const index = rows.indexOf(event.target)
+    const next = rows[index + (event.key === 'ArrowUp' ? -1 : 1)]
+    if (!next) return
+
+    next.focus()
+    if (next.dataset.cueId !== undefined) props.onCue(next.dataset.cueId)
+  }
+
+  return <GroupRows group={props.root} depth={0} props={props} onKeyDown={navigate} />
 }

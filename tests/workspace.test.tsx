@@ -530,6 +530,52 @@ it.each(['add icon', 'drag and drop'] as const)('adds media, Bible verses and sl
   expect(new Set(cues.map(cue => cue.id)).size).toBe(cues.length)
 })
 
+it('navigates visible cue rows with plain arrows and updates the queued cue', async () => {
+  const audio = (id: string, title: string) => ({ id, title, kind: 'audio' as const, path: `/audio/${id}.mp3` })
+  const playlist = {
+    ...saved.playlists[0],
+    children: [
+      audio('opening', 'Opening'),
+      { kind: 'playlist' as const, id: 'group', title: 'Group', children: [audio('one', 'One'), audio('two', 'Two')] },
+      audio('closing', 'Closing'),
+    ],
+  }
+  await bridge.present(null)
+  await bridge.saveProject({ ...saved, playlists: [playlist] })
+  await openStudio()
+  await act(async () => container.querySelector<HTMLButtonElement>('.playlist-link[title="Saved service"]')!.click())
+
+  const row = (id: string) => container.querySelector<HTMLButtonElement>(`[data-cue-order-item="${id}"] > .cue-select`)!
+  function expectQueued(id: string) {
+    expect(document.activeElement).toBe(row(id))
+    expect(row(id).parentElement!.classList.contains('cue-row--next')).toBe(true)
+  }
+
+  await act(async () => row('opening').click())
+  expect(await press(document.activeElement!, 'ArrowUp')).toBe(true)
+  expectQueued('opening')
+  expect(await press(document.activeElement!, 'ArrowDown')).toBe(true)
+  expectQueued('group')
+  expect(row('one')).toBeNull()
+  await press(document.activeElement!, 'ArrowDown')
+  expectQueued('closing')
+  await press(document.activeElement!, 'ArrowDown')
+  expectQueued('closing')
+
+  await act(async () => button('Expand Group').click())
+  await act(async () => row('closing').focus())
+  await press(document.activeElement!, 'ArrowUp')
+  expectQueued('two')
+  await press(document.activeElement!, 'ArrowUp')
+  expectQueued('one')
+  await press(document.activeElement!, 'ArrowUp')
+  expect(document.activeElement).toBe(row('group'))
+  await press(document.activeElement!, 'ArrowUp')
+  expectQueued('opening')
+  expect(button('Save').disabled).toBe(true)
+  expect((await bridge.getStage()).cue).toBeNull()
+})
+
 it('reorders cue rows, nested playlists, and slides with arrows and before-or-after drops', async () => {
   const audio = (id: string, title: string) => ({ id, title, kind: 'audio' as const, path: `/audio/${id}.mp3` })
   const playlist = {
