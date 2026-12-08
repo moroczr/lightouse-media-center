@@ -288,7 +288,8 @@ it.each([
 
   function expectSelected(index: number, fromTab = false) {
     const search = opener !== 'Settings' && panels[index].querySelector('.search-box input:not(:disabled)')
-    expect(document.activeElement).toBe((!fromTab && search) || tabs[index])
+    const cuePanel = !opener && index === 0 ? panels[index] : null
+    expect(document.activeElement).toBe((!fromTab && (search || cuePanel)) || tabs[index])
     tabs.forEach((tab, i) => {
       expect(tab.getAttribute('aria-selected')).toBe(String(i === index))
       expect(tab.tabIndex).toBe(i === index ? 0 : -1)
@@ -368,8 +369,10 @@ it('keeps the active playlist and the selected browser visible in a resizable sp
   await click(slidesPanel.querySelector<HTMLButtonElement>('[data-result-button][title="First verse"]')!)
   const preview = () => container.querySelector('.preview-panel--next .slide-text')?.textContent
   expect(preview()).toBe('First verse')
-  await click(cuePanel.querySelector<HTMLButtonElement>('button[title^="Cue Welcome"]')!)
+  await click(button('Cue List'))
+  expect(document.activeElement).toBe(cuePanel.querySelector('.cue-row--next > .cue-select'))
   expect(preview()).toBe('Welcome cue')
+  await click(cuePanel.querySelector<HTMLButtonElement>('button[title^="Cue Welcome"]')!)
   expect(slidesPanel.hidden).toBe(false)
 
   await press(button('Slides'), 'ArrowRight')
@@ -551,12 +554,17 @@ it('navigates visible cue rows with plain arrows and updates the queued cue', as
     expect(row(id).parentElement!.classList.contains('cue-row--next')).toBe(true)
   }
 
-  await act(async () => row('opening').click())
+  expectQueued('opening')
   expect(await press(document.activeElement!, 'ArrowUp')).toBe(true)
   expectQueued('opening')
   expect(await press(document.activeElement!, 'ArrowDown')).toBe(true)
   expectQueued('group')
   expect(row('one')).toBeNull()
+  await act(async () => button('Media').click())
+  await act(async () => button('Cue List').click())
+  expectQueued('group')
+  await act(async () => button('Cue List').click())
+  expectQueued('group')
   await press(document.activeElement!, 'ArrowDown')
   expectQueued('closing')
   await press(document.activeElement!, 'ArrowDown')

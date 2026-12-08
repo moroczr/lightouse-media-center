@@ -254,6 +254,8 @@ function StudioWorkspace({ saved, workspaces, onWorkspacesChanged }: {
   const { background, error: backgroundError } = useKioskBackground()
   const [editor, setEditor] = useState<Editor | null>(null)
   const [tab, setTab] = useState<WorkspaceTab>('cues')
+  const cuePanel = useRef<HTMLElement>(null)
+  const [cueFocusRequest, setCueFocusRequest] = useState(0)
   const [toolTab, setToolTab] = useState<ToolTab>('media')
   const [splitView, setSplitView] = useState(false)
   const [cuePaneWidth, setCuePaneWidth] = useState(42)
@@ -315,7 +317,8 @@ function StudioWorkspace({ saved, workspaces, onWorkspacesChanged }: {
 
   function selectTab(nextTab: WorkspaceTab) {
     setTab(nextTab)
-    if (nextTab !== 'cues') setToolTab(nextTab)
+    if (nextTab === 'cues') setCueFocusRequest(current => current + 1)
+    else setToolTab(nextTab)
   }
 
   function activateTab(nextTab: WorkspaceTab, focusInput = false) {
@@ -342,7 +345,7 @@ function StudioWorkspace({ saved, workspaces, onWorkspacesChanged }: {
     setDestinations({})
     setScriptureEdit(undefined)
     if (textPanel.kind === 'cue') setTextPanel({ kind: 'library' })
-    setTab('cues')
+    selectTab('cues')
   }
 
   function showLibrary(folder?: string, selectedId?: string) {
@@ -372,6 +375,18 @@ function StudioWorkspace({ saved, workspaces, onWorkspacesChanged }: {
     saves.current = write
     return write
   }
+
+  useEffect(() => {
+    const panel = cuePanel.current
+    if (tab !== 'cues' || !panel) return
+    const focused = document.activeElement
+    if (focused !== panel && panel.contains(focused)) return
+
+    const target = panel.querySelector<HTMLElement>('.cue-row--next > .cue-select')
+      ?? panel.querySelector<HTMLElement>('.cue-select')
+      ?? panel
+    target.focus()
+  }, [tab, cueFocusRequest])
 
   useEffect(() => {
     if (project !== lastWrite.current && project !== (saved ?? starterProject)) void writeWorkspace(project)
@@ -465,7 +480,7 @@ function StudioWorkspace({ saved, workspaces, onWorkspacesChanged }: {
   }
 
   function selectPlaylist(destination: Group | null) {
-    if (destination?.id === active.id) setTab('cues')
+    if (destination?.id === active.id) selectTab('cues')
     else if (dirty) setEditor({ kind: 'switch-playlist', destination })
     else openPlaylist(destination)
   }
@@ -999,7 +1014,7 @@ function StudioWorkspace({ saved, workspaces, onWorkspacesChanged }: {
                   </div>
                 </div>
               </div>
-              <section {...workspaceTabs.panelProps('cues', splitView ? 'cues' : tab)} className="cue-panel" tabIndex={0}
+              <section {...workspaceTabs.panelProps('cues', splitView ? 'cues' : tab)} ref={cuePanel} className="cue-panel" tabIndex={0}
                 data-cue-drop-target="playlist" onFocus={splitView ? () => setTab('cues') : undefined}>
                 <div className="cue-toolbar">
                   <div className="cue-toolbar-name">
