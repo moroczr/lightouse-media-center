@@ -587,10 +587,12 @@ button.icon-button:disabled { opacity: .35; }
   border: 0; border-bottom: 2px solid transparent; background: transparent;
   color: var(--muted); font-size: 13px; font-weight: 790;
 }
+.settings-dialog .dialog-body > .settings-tabs { flex-wrap: wrap; }
 .settings-tabs button:hover { color: var(--ink); }
 .settings-tabs button[aria-selected="true"] { border-bottom-color: var(--accent); color: var(--accent); }
 .settings-actions { margin-top: 16px; }
 .bible-settings { gap: 0; }
+.bible-settings > .slide-theme-settings { margin-bottom: 14px; }
 .bible-settings > .settings-tabs { border: 0; gap: 4px; }
 .bible-settings > .settings-tabs button { border: 0; border-radius: 6px; }
 .bible-settings > .settings-tabs button[aria-selected="true"] { background: var(--accent-surface); }

@@ -1,18 +1,19 @@
 import { useEffect, useState } from 'react'
-import { BookOpen, Download, Globe, Images } from 'lucide-react'
+import { BookOpen, Download, Globe, Images, Type } from 'lucide-react'
 import { useLanguage } from '../shared/i18n'
 import type { Language, Message } from '../shared/messages'
 import { bible, desktop } from '../shared/bridge'
 import { translationName, type BibleSettings } from '../shared/model'
 import { Dialog } from './Editors'
 import { BibleDownloads } from './BibleDownloads'
-import { SlidesSettings } from './SlidesSettings'
+import { SlideThemeSettings } from './SlideThemeSettings'
 import { defineTabs, TabList } from './TabList'
 
 const tabs = defineTabs('settings', [
   { id: 'general', label: 'General', icon: Globe },
   { id: 'bible', label: 'Bible', icon: BookOpen },
-  { id: 'slides', label: 'Slides', icon: Images },
+  { id: 'slides', label: 'Slides', icon: Type },
+  { id: 'backgrounds', label: 'Backgrounds', icon: Images },
 ])
 
 const bibleTabs = defineTabs('bible-settings', [
@@ -73,7 +74,7 @@ export function SettingsDialog({ onClose, onBibleChange }: {
   }
 
   return (
-    <Dialog title={t('Settings')} onClose={() => { if (!busy) onClose() }}>
+    <Dialog title={t('Settings')} className="settings-dialog" onClose={() => { if (!busy) onClose() }}>
       <TabList tabs={tabs} selected={tab} onChange={id => { if (!busy) setTab(id) }} label="Settings sections" />
       <section {...tabs.panelProps('general', tab)}>
         <div className="editor">
@@ -88,6 +89,7 @@ export function SettingsDialog({ onClose, onBibleChange }: {
       </section>
       <section {...tabs.panelProps('bible', tab)}>
         <div className="editor bible-settings">
+          <SlideThemeSettings section="scripture" busy={busy} onBusyChange={setBusy} />
           <TabList tabs={bibleTabs} selected={bibleTab} label="Bible translations"
             onChange={id => {
               setBibleTab(id)
@@ -125,7 +127,10 @@ export function SettingsDialog({ onClose, onBibleChange }: {
         </div>
       </section>
       <section {...tabs.panelProps('slides', tab)}>
-        <SlidesSettings busy={busy} onBusyChange={setBusy} />
+        <SlideThemeSettings section="text" busy={busy} onBusyChange={setBusy} />
+      </section>
+      <section {...tabs.panelProps('backgrounds', tab)}>
+        <SlideThemeSettings section="backgrounds" busy={busy} onBusyChange={setBusy} />
       </section>
       <div className="dialog-actions settings-actions">
         <button type="button" className="button button-primary" disabled={busy} onClick={onClose}>{t('Done')}</button>

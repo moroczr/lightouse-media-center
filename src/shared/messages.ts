@@ -131,6 +131,7 @@ const hungarian = {
   'Default Bible verse theme': 'Igeversek alapértelmezett témája',
   'Use built-in default': 'Beépített alapértelmezés',
   'Built-in themes': 'Beépített témák',
+  'Backgrounds': 'Hátterek',
   'Background images': 'Háttérképek',
   '{name} background preview': 'A(z) „{name}” háttér előnézete',
   'Custom backgrounds': 'Egyéni hátterek',

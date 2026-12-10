@@ -5,7 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import * as bridge from '../src/shared/bridge'
 import { translate, writeLanguage } from '../src/shared/messages'
 import { LanguageProvider } from '../src/shared/i18n'
-import { flatten, type Project } from '../src/shared/model'
+import { flatten, type Project, type SlideSettings } from '../src/shared/model'
 import { SlideThemesProvider } from '../src/shared/SlideThemes'
 import Studio from '../src/studio/Studio'
 
@@ -1097,7 +1097,100 @@ it.each(['workspace', 'cue-picker'])('highlights the selection and starts at the
   }
 })
 
+it('shares backgrounds imported in Settings with the Slides and Bible theme pickers', async () => {
+  const themes: SlideSettings = {
+    defaultThemes: { text: null, scripture: 'forest' },
+    backgrounds: [],
+  }
+  vi.spyOn(bridge.slideSettings, 'load').mockImplementation(async () => structuredClone(themes))
+  const importBackground = vi.spyOn(bridge.slideSettings, 'importBackground').mockImplementation(async () => {
+    themes.backgrounds.push({ id: 'image:sky', name: 'Sky', url: '/sky.png' })
+    return true
+  })
+  const save = vi.spyOn(bridge.slideSettings, 'saveDefault').mockImplementation(async (kind, theme) => {
+    themes.defaultThemes[kind] = theme
+  })
+  await openStudio()
+  await openDialog('Settings')
+
+  const panel = (id: string) => container.querySelector<HTMLElement>('#settings-panel-' + id)!
+  const picker = (id: string) => panel(id).querySelector<HTMLSelectElement>('.slide-default select')!
+  const selectTab = (id: string) => act(async () => {
+    container.querySelector<HTMLButtonElement>('#settings-tab-' + id)!.click()
+  })
+  await selectTab('backgrounds')
+  expect(panel('backgrounds').hidden).toBe(false)
+  expect(panel('backgrounds').querySelector('select')).toBeNull()
+  expect(container.querySelectorAll('.slide-settings-heading')).toHaveLength(1)
+  const add = panel('backgrounds').querySelector<HTMLButtonElement>('.slide-settings-heading button')!
+  expect(add.textContent?.trim()).toBe('Add background image')
+  await act(async () => add.click())
+  expect(importBackground).toHaveBeenCalledOnce()
+  await act(async () => button('Sky').click())
+  expect(panel('backgrounds').querySelector('.theme-preview img')?.getAttribute('src')).toBe('/sky.png')
+
+  await selectTab('slides')
+  const slides = picker('slides')
+  expect(slides.closest('label')?.textContent).toContain('Default text slide theme')
+  expect(slides.value).toBe('')
+  await act(async () => {
+    slides.value = 'image:sky'
+    slides.dispatchEvent(new Event('change', { bubbles: true }))
+  })
+  expect(save).toHaveBeenLastCalledWith('text', 'image:sky')
+  expect(panel('slides').querySelector('.theme-preview img')?.getAttribute('src')).toBe('/sky.png')
+
+  await selectTab('bible')
+  expect(picker('bible').value).toBe('forest')
+  expect(picker('bible').querySelector('option[value="image:sky"]')?.textContent).toBe('Sky')
+})
+
+it('sets the default Bible verse background from the Bible settings tab', async () => {
+  const themes: SlideSettings = {
+    defaultThemes: { text: 'forest', scripture: null },
+    backgrounds: [{ id: 'image:sky', name: 'Sky', url: '/sky.png' }],
+  }
+  vi.spyOn(bridge.slideSettings, 'load').mockImplementation(async () => structuredClone(themes))
+  const save = vi.spyOn(bridge.slideSettings, 'saveDefault').mockImplementation(async (kind, theme) => {
+    themes.defaultThemes[kind] = theme
+  })
+  await openStudio()
+  await openDialog('Settings')
+  const click = (label: string) => act(async () => button(label).click())
+  await click('Bible')
+  const picker = () => container.querySelector<HTMLSelectElement>('#settings-panel-bible .slide-default select')!
+  const preview = () => container.querySelector('#settings-panel-bible .theme-preview')!
+  expect(picker().closest('label')?.textContent).toContain('Default Bible verse theme')
+  expect(picker().value).toBe('')
+  expect(preview().querySelector('figcaption')?.textContent).toBe('Violet')
+  const choose = (value: string) => act(async () => {
+    const select = picker()
+    select.value = value
+    select.dispatchEvent(new Event('change', { bubbles: true }))
+  })
+
+  await choose('image:sky')
+  expect(save).toHaveBeenLastCalledWith('scripture', 'image:sky')
+  expect(preview().querySelector('img')?.getAttribute('src')).toBe('/sky.png')
+  await choose('midnight')
+  expect(save).toHaveBeenLastCalledWith('scripture', 'midnight')
+  expect(themes.defaultThemes.text).toBe('forest')
+  await click('Done')
+  await click('Bible lookup')
+  expect(container.querySelector('#workspace-panel-scripture .background-picker-trigger')?.getAttribute('title')).toBe('Midnight Blue')
+
+  await openDialog('Settings')
+  await click('Bible')
+  expect(picker().value).toBe('midnight')
+  await choose('')
+  expect(save).toHaveBeenLastCalledWith('scripture', null)
+  expect(preview().querySelector('figcaption')?.textContent).toBe('Violet')
+})
+
 it('manages individual downloads and keeps the available translations and default in sync', async () => {
+  vi.spyOn(bridge.slideSettings, 'load').mockResolvedValue({
+    defaultThemes: { text: null, scripture: null }, backgrounds: [],
+  })
   const one = { id: 'One', name: 'First translation.sqlite3', enabled: true, fileName: 'One.sqlite3' }
   const two = { id: 'Two', name: 'Second translation', enabled: true, fileName: 'Two.sqlite3' }
   const initial = { databases: [one], defaultId: one.id }
