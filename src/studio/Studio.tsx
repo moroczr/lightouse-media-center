@@ -2,9 +2,10 @@ import { WorkspaceTransfer, type WorkspaceList } from './WorkspaceTransfer'
 import { invoke } from '@tauri-apps/api/core'
 import { useEffect, useEffectEvent, useMemo, useRef, useState, type CSSProperties } from 'react'
 import {
-  BookOpen, ChevronDown, ChevronLeft, ChevronRight, CircleAlert, Image as ImageIcon, LibraryBig, ListMusic, ListPlus,
+  AudioLines, Ban, BookOpen, ChevronDown, ChevronLeft, ChevronRight, CircleAlert, Columns2, FolderPlus,
+  Image as ImageIcon, Keyboard, LibraryBig, ListMusic, ListPlus,
   Monitor, MonitorOff, Paintbrush, PanelLeftClose, PanelLeftOpen, Pencil, Play, Plus, RadioTower, Save, Settings,
-  Trash2, Type, X,
+  Trash2, Type, Volume2, VolumeX, X,
 } from 'lucide-react'
 import { COMMAND_KEY } from '../shared/commandKey'
 import { useLanguage } from '../shared/i18n'
@@ -18,9 +19,10 @@ import {
 import {
   builtInSlideDefaults, copyLibraryTextSlide, findCueAncestors, flatten, hasPlayback, mediaCue, normalizeTextSlideFolder, starterProject, textSlideCues, updateGroup,
   type AudienceCue, type AudienceScriptureCue, type Cue, type Display, type Group, type Item, type MediaFile,
-  type LibraryTextSlide, type Project, type ScriptureCue, type Source, type TextCue, type TextSlide, type Theme, welcomePreview,
+  type LibraryTextSlide, type PlaybackAction, type Project, type ScriptureCue, type Source, type TextCue, type TextSlide, type Theme, welcomePreview,
 } from '../shared/model'
 import { formatScriptureCue, verseLabel, type PassageVerse } from '../shared/scripture'
+import { ActionPanel, panelShortcut, type ActionGroup } from './ActionPanel'
 import { CueList, ItemIcon } from './CueList'
 import { CuePickerDialog, type CuePickerTab } from './CuePickerDialog'
 import { Dialog, NameEditor, TextEditor } from './Editors'
@@ -252,6 +254,8 @@ function StudioWorkspace({ saved, workspaces, onWorkspacesChanged }: {
   const [savingTextTheme, setSavingTextTheme] = useState(false)
   const textTheme = themeSettings?.defaultThemes.text ?? builtInSlideDefaults.text
   const { background, error: backgroundError } = useKioskBackground()
+  const workspace = useRef<HTMLDivElement>(null)
+  const [panelOpen, setPanelOpen] = useState(false)
   const [editor, setEditor] = useState<Editor | null>(null)
   const [tab, setTab] = useState<WorkspaceTab>('cues')
   const cuePanel = useRef<HTMLElement>(null)
@@ -656,7 +660,12 @@ function StudioWorkspace({ saved, workspaces, onWorkspacesChanged }: {
     function shortcuts(event: KeyboardEvent) {
       if (event.altKey || event[COMMAND_KEY.other] || event.isComposing || event.defaultPrevented) return
       const target = event.target
-      const dialogOpen = editor || document.querySelector('dialog[open]')
+      const dialogOpen = panelOpen || editor || document.querySelector('dialog[open]')
+      if (event[COMMAND_KEY.pressed] && event.shiftKey && event.key.toUpperCase() === 'P') {
+        event.preventDefault()
+        if (!event.repeat && (panelOpen || (!dialogOpen && !drag.preview))) setPanelOpen(!panelOpen)
+        return
+      }
       if (event[COMMAND_KEY.pressed] && !event.shiftKey && event.key === 'Enter' && tab === 'cues' && !dialogOpen && queued) {
         event.preventDefault()
         if (!event.repeat) goLive()
@@ -902,10 +911,62 @@ function StudioWorkspace({ saved, workspaces, onWorkspacesChanged }: {
   const savingLibrary = !saveError && (persisted.textLibrary !== project.textLibrary
     || persisted.slideLibraries !== project.slideLibraries)
 
+  function changeSplitView(enabled: boolean) {
+    setSplitView(enabled)
+    setTab('cues')
+  }
+
+  function actionGroups(): ActionGroup[] {
+    const command = COMMAND_KEY.label
+    const playback = (action: PlaybackAction) => void updateStage(controlPlayback(stage.revision, action))
+    const groups: ActionGroup[] = [
+      { title: t('Cue controls'), actions: [
+        { label: t('Go live'), icon: RadioTower, shortcut: `${command}+Enter`, keywords: 'play send kiosk',
+          disabled: !upcoming || !next || transmitting, run: goLive },
+        { label: t('Add cue'), icon: Plus, keywords: 'add item to cue list playlist', disabled: savingPlaylist, run: () => openCuePicker(active.id) },
+        { label: t('Previous'), icon: ChevronLeft, disabled: index === 0 || !sequence.length, run: () => nudge(-1) },
+        { label: t('Next'), icon: ChevronRight, disabled: index < 0 || index >= sequence.length - 1, run: () => nudge(1) },
+        { label: t('Auto play'), icon: Play, checked: autoPlay, run: () => setAutoPlay(!autoPlay) },
+        { label: t('Blackout'), icon: Ban, shortcut: `${command}+Shift+B`, checked: stage.blackout, run: toggleBlackout },
+      ] },
+      { title: t('Presentation workspace'), actions: [
+        { label: t('Split view'), icon: Columns2, checked: splitView, run: () => changeSplitView(!splitView) },
+        { label: sidebarAction, icon: sidebarOpen ? PanelLeftClose : PanelLeftOpen,
+          keywords: sidebarOpen ? 'shrink left pane' : 'expand left pane', run: () => setSidebarOpen(!sidebarOpen) },
+        { label: t('Cue List'), icon: ListMusic, run: () => activateTab('cues') },
+        ...toolTabOptions.map(({ id, icon, label }) => ({
+          label: t(label), icon, shortcut: `${command}+${libraryActions[id].shortcut}`, run: () => activateTab(id, true),
+        })),
+        { label: t('Settings'), icon: Settings, run: () => setEditor({ kind: 'settings' }) },
+      ] },
+      { title: t('Playlist actions'), actions: [
+        { label: t('Save playlist'), icon: Save, disabled: !dirty || savingPlaylist, run: () => setEditor({ kind: 'save-playlist' }) },
+        { label: t('New playlist'), icon: ListPlus, disabled: savingPlaylist || (!original && !dirty), run: () => selectPlaylist(null) },
+        { label: t('Rename playlist'), icon: Pencil, disabled: !original || savingPlaylist,
+          run: () => setEditor({ kind: 'rename', parent: null, existing: active }) },
+        { label: t('New nested playlist'), icon: FolderPlus, disabled: savingPlaylist, run: () => setEditor({ kind: 'playlist', parent: active.id }) },
+        { label: t('One-off text slide'), icon: Type, disabled: savingPlaylist, run: () => setEditor({ kind: 'one-off', parent: active.id }) },
+        { label: t('Remove all cues'), icon: Paintbrush, disabled: !active.children.length || savingPlaylist, run: () => setEditor({ kind: 'remove-all' }) },
+      ] },
+      { title: t('Kiosk controls'), actions: [
+        { label: t(kiosk ? 'Close Kiosk' : 'Launch Kiosk'), icon: kiosk ? MonitorOff : Monitor,
+          disabled: !display || displayBusy, run: () => void toggleKiosk() },
+        { label: t('Kiosk background'), icon: ImageIcon, run: () => setEditor({ kind: 'kiosk-background' }) },
+        { label: t(stage.muted ? 'Unmute Kiosk audio' : 'Mute Kiosk audio'), icon: stage.muted ? Volume2 : VolumeX,
+          run: () => playback({ kind: 'mute', muted: !stage.muted }) },
+        { label: t('Fade'), icon: AudioLines, checked: stage.fade, run: () => playback({ kind: 'fade', enabled: !stage.fade }) },
+      ] },
+    ]
+    if (persisted.playlists.length) groups.push({ title: t('Playlists'), actions: persisted.playlists.map(list => ({
+      label: list.title, icon: ListMusic, keywords: 'open playlist', disabled: savingPlaylist, run: () => selectPlaylist(list),
+    })) })
+    return groups
+  }
+
   return (
     <div className={`studio-shell${drag.preview ? ' studio-shell--dragging' : ''}`}
       data-playlist-drop={canDropIntoPlaylist ? drag.preview?.target ?? 'ready' : undefined} {...drag.handlers}>
-      <div className="workspace">
+      <div className="workspace" ref={workspace}>
         <aside className={`sidebar${sidebarOpen ? '' : ' sidebar--collapsed'}`}>
           <div className="sidebar-kiosk" role="group" aria-label={t('Kiosk controls')}>
             <div className="sidebar-kiosk-heading">
@@ -970,6 +1031,10 @@ function StudioWorkspace({ saved, workspaces, onWorkspacesChanged }: {
           <div className="sidebar-utilities">
             <button type="button" className="button button-quiet settings-button" aria-label={t('Settings')} title={t('Settings')} aria-haspopup="dialog"
               onClick={() => setEditor({ kind: 'settings' })}><Settings size={17} aria-hidden="true" /><span>{t('Settings')}</span></button>
+            <button type="button" className="icon-button" aria-label={t('Action panel')} title={`${t('Action panel')} (${panelShortcut})`}
+              aria-keyshortcuts={`${COMMAND_KEY.aria}+Shift+P`} aria-haspopup="dialog" onClick={() => setPanelOpen(true)}>
+              <Keyboard size={17} aria-hidden="true" />
+            </button>
             <button type="button" className="icon-button" aria-label={t('Kiosk background')} title={t('Kiosk background')} aria-haspopup="dialog"
               onClick={() => setEditor({ kind: 'kiosk-background' })}><ImageIcon size={17} aria-hidden="true" /></button>
           </div>
@@ -1038,10 +1103,7 @@ function StudioWorkspace({ saved, workspaces, onWorkspacesChanged }: {
                       {t('Auto play')}
                     </label>
                     <label className="cue-toolbar-toggle">
-                      <input type="checkbox" checked={splitView} onChange={event => {
-                        setSplitView(event.target.checked)
-                        setTab('cues')
-                      }} />
+                      <input type="checkbox" checked={splitView} onChange={event => changeSplitView(event.target.checked)} />
                       {t('Split view')}
                     </label>
                     {original && <button className="icon-button" aria-label={t('New playlist')} title={t('New playlist')}
@@ -1188,6 +1250,7 @@ function StudioWorkspace({ saved, workspaces, onWorkspacesChanged }: {
         <button className="icon-button" aria-label={t('Dismiss message')} onClick={() => setNotice(null)}><X size={16} /></button>
       </div>}
 
+      {panelOpen && <ActionPanel workspace={workspace} groups={actionGroups()} onClose={() => setPanelOpen(false)} />}
       {editor?.kind === 'settings' && <SettingsDialog onClose={() => setEditor(null)}
         onBibleChange={() => setBibleSettingsRevision(revision => revision + 1)} />}
       {editor?.kind === 'pick-cue' && (

@@ -183,6 +183,25 @@ it('mirrors live video as small frames and stops capturing when the mirror is hi
   }
 })
 
+it('opens the action panel with Ctrl+Shift+P and runs a browser action', async () => {
+  HTMLDialogElement.prototype.showModal ??= function () { this.open = true }
+  HTMLDialogElement.prototype.close ??= function () { this.open = false }
+  await render(<Studio />)
+  const open = () => act(async () => {
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'p', ctrlKey: true, shiftKey: true }))
+  })
+  await open()
+  const option = (name: string) => Array.from(container.querySelectorAll<HTMLButtonElement>('.action-panel [role="option"]'))
+    .find(row => row.querySelector('span')?.textContent === name)!
+  expect(option('Go live').textContent).toContain('Ctrl+Enter')
+  expect(option('Media').textContent).toContain('Ctrl+M')
+  await act(async () => option('Media').click())
+  expect(container.querySelector('#workspace-panel-media')?.hasAttribute('hidden')).toBe(false)
+  await open()
+  await act(async () => option('Tile view').click())
+  expect(container.querySelector('#workspace-panel-media [aria-label="Tile view"]')?.getAttribute('aria-pressed')).toBe('true')
+})
+
 it('sends the selected cue to Kiosk with Ctrl+Enter and queues the next cue only once', async () => {
   vi.mocked(bridge.loadProject).mockResolvedValue({
     version: 1, displayId: null, sources: [], textLibrary: [], slideLibraries: [],

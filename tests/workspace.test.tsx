@@ -32,6 +32,9 @@ let root: Root
 let container: HTMLDivElement
 
 beforeEach(async () => {
+  // jsdom does not implement native dialog open/close methods.
+  HTMLDialogElement.prototype.showModal ??= function () { this.open = true }
+  HTMLDialogElement.prototype.close ??= function () { this.open = false }
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   container = document.createElement('div')
   document.body.append(container)
@@ -61,9 +64,6 @@ function button(label: string) {
 }
 
 async function openDialog(label: string) {
-  // jsdom does not implement native dialog open/close methods.
-  HTMLDialogElement.prototype.showModal ??= function () { this.open = true }
-  HTMLDialogElement.prototype.close ??= function () { this.open = false }
   await act(async () => button(label).click())
 }
 
@@ -736,6 +736,81 @@ it('confirms changes to saved playlists and retains the draft after a failed sav
   await openStudio()
   expect(container.querySelector('.playlist-link[aria-current]')).toBeNull()
   expect(container.querySelector('.cue-title')).toBeNull()
+})
+
+it('opens the action panel with Command+Shift+P and filters actions and contextual shortcuts', async () => {
+  await openStudio()
+  const open = () => press(document.activeElement!, 'P', { metaKey: true, shiftKey: true })
+  const panel = () => container.querySelector<HTMLDialogElement>('dialog[aria-label="Action panel"]')
+  const search = () => panel()!.querySelector('input')!
+  const selected = () => panel()!.querySelector('[aria-selected="true"]')!
+  expect(button('Action panel').getAttribute('aria-keyshortcuts')).toBe('Meta+Shift+P')
+  expect(await press(window, 'p', { ctrlKey: true, shiftKey: true })).toBe(false)
+  expect(await press(window, 'p', { metaKey: true })).toBe(false)
+  expect(await press(window, 'p', { metaKey: true, shiftKey: true, isComposing: true })).toBe(false)
+  expect(panel()).toBeNull()
+  expect(await open()).toBe(true)
+  expect(document.activeElement).toBe(search())
+  expect(selected().textContent).toContain('Go live')
+  expect(selected().getAttribute('aria-disabled')).toBe('true')
+  await press(search(), 'Enter')
+  expect(panel()?.open).toBe(true)
+  await press(search(), 'ArrowDown')
+  expect(selected().textContent).toContain('Add cue')
+  await press(search(), 'ArrowUp')
+  await editSearch(search(), 'no-such-action')
+  expect(panel()!.querySelector('[role="status"]')?.textContent).toBe('No matches found.')
+  await editSearch(search(), '⌘+B')
+  expect(selected().textContent).toContain('Bible lookup')
+  await editSearch(search(), 'cmd+shift+b')
+  expect(selected().textContent).toContain('Blackout')
+  await act(async () => button('Shortcuts').click())
+  for (const keys of ['⌘+Shift+P', '⌘+Enter', '⌘+Shift+B', '⌘+M', '⌘+B', '⌘+T', 'Page Down', 'Backspace', '@', '/']) {
+    expect(panel()!.querySelector('.action-results')?.textContent).toContain(keys)
+  }
+  await editSearch(search(), 'reference segment')
+  expect(panel()!.querySelectorAll('.action-keys')).toHaveLength(1)
+  await press(search(), 'Escape')
+  expect(panel()).toBeNull()
+
+  await open()
+  await editSearch(search(), 'split view')
+  await press(search(), 'Enter')
+  expect(panel()).toBeNull()
+  expect(container.querySelector('[role="separator"]')).toBeTruthy()
+  await openDialog('Action panel')
+  await editSearch(search(), 'shrink left pane')
+  await act(async () => (selected() as HTMLButtonElement).click())
+  expect(button('Expand sidebar')).toBeTruthy()
+  await open()
+  await editSearch(search(), 'add item to cue')
+  await press(search(), 'Enter')
+  expect(container.querySelector('dialog[aria-label="Add cue"]')?.hasAttribute('open')).toBe(true)
+  await open()
+  expect(panel()).toBeNull()
+  expect(container.querySelectorAll('dialog')).toHaveLength(1)
+})
+
+it('runs Go live for the queued cue from the action panel and preserves the queue order', async () => {
+  vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} })
+  Object.defineProperty(document, 'fonts', { configurable: true, value: { ready: Promise.resolve() } })
+  await bridge.present(null)
+  await bridge.saveProject({ ...saved, playlists: [{ ...saved.playlists[0], children: [
+    { kind: 'text', id: 'set', title: 'Welcome', entries: [
+      { id: 'first', text: 'Hello' }, { id: 'second', text: 'Next slide' },
+    ] },
+  ] }] })
+  await openStudio()
+  await act(async () => container.querySelector<HTMLButtonElement>('.playlist-link')!.click())
+  await openDialog('Action panel')
+  const search = container.querySelector<HTMLInputElement>('.action-search input')!
+  await editSearch(search, 'go live')
+  await press(search, 'Enter', { repeat: true })
+  expect((await bridge.getStage()).cue).toBeNull()
+  await press(search, 'Enter')
+  expect((await bridge.getStage()).cue?.id).toBe('first')
+  expect(container.querySelector('.preview-panel--next .slide-text')?.textContent).toBe('Next slide')
+  await act(async () => { await bridge.present(null) })
 })
 
 it('focuses the Media search field from the Studio shortcut and preserves it across tab changes', async () => {

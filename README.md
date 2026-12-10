@@ -44,6 +44,8 @@ For macOS release signing, set the `APPLE_TEAM_ID` repository Actions variable a
 
 On macOS, use **Command (⌘)** for each **Ctrl** shortcut below.
 
+Press **Ctrl+Shift+P** or click the keyboard icon beside **Settings** to open the **Action panel**. Search by action name or shortcut, use **↑** and **↓** to select an action, and press **Enter** to run it. Choose **Shortcuts** to see keyboard controls by context. Press **Escape** to close the panel.
+
 1. At the top of the left pane, select an audience display and click **Launch Kiosk**. With one display, Kiosk opens in a movable, resizable window. With multiple displays, it opens full-screen on the selected display.
 2. Choose a playlist and click a cue in **Cue List** to see it in **Preview**. When **Cue List** becomes active, focus moves to the queued cue. Use **↑** and **↓** to move one row, **Page Up** and **Page Down** to move by a screenful, and **Home** and **End** to jump to the first and last visible rows. Press **Ctrl+↑** or **Ctrl+↓** (also **⌘+↑** or **⌘+↓** on Mac) to move it one position within its playlist or slide set. **Previous** and **Next** beside the tabs move the queued selection without changing the current audience output.
 3. In **Cue List**, press **Ctrl+Enter** or click **Go live** to play the selected cue on Kiosk and queue the next item. With **Auto play** checked in **Cue List**, the next cue goes live two seconds after audio or video finishes. Images, slides, and Bible verses stay on screen for seven seconds each, including the two-second delay. Playback stops at the last cue. Nested playlists play in order, depth first. Groups can be expanded or collapsed independently of that order.
