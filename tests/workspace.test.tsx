@@ -319,12 +319,49 @@ it.each([
   }
   await act(async () => tabs[1].click())
   expectSelected(1)
+  if (opener === 'Settings') {
+    expect(await press(tabs[1], '4', { altKey: true })).toBe(false)
+    expectSelected(1, true)
+  } else {
+    const offset = opener ? 2 : 1
+    for (const i of [last, 1, 0]) {
+      const digit = i + offset
+      expect(tabs[i].getAttribute('aria-keyshortcuts')?.split(' ')).toContain(`Alt+${digit}`)
+      expect(await press(document.activeElement!, String(digit), { altKey: true })).toBe(true)
+      expectSelected(i)
+    }
+  }
   if (opener === 'Add cue') {
+    expect(await press(document.activeElement!, '1', { altKey: true })).toBe(false)
+    expectSelected(0)
     expect(await press(tabs[1], 't', { metaKey: true })).toBe(true)
     expectSelected(2)
     expect(await press(tabs[2], 'b', { metaKey: true })).toBe(true)
     expectSelected(1)
   }
+})
+
+it('handles Option symbols from the number row without changing Bible search or capturing other modifiers', async () => {
+  vi.spyOn(bridge.bible, 'settings').mockResolvedValue({
+    defaultId: 'test', databases: [{ id: 'test', name: 'Test', enabled: true, fileName: null }],
+  })
+  vi.spyOn(bridge.bible, 'books').mockResolvedValue([{ id: 'GEN', name: 'Genesis', chapters: 1 }])
+  await openStudio()
+  for (const extra of [{ ctrlKey: true }, { shiftKey: true }, { metaKey: true }, { isComposing: true }]) {
+    expect(await press(window, '£', { code: 'Digit3', altKey: true, ...extra })).toBe(false)
+  }
+  expect(await press(window, '5', { code: 'Digit5', altKey: true })).toBe(false)
+  expect(button('Cue List').getAttribute('aria-selected')).toBe('true')
+  expect(await press(window, '£', { code: 'Digit3', altKey: true })).toBe(true)
+  const input = document.activeElement as HTMLInputElement
+  expect(input.getAttribute('aria-label')).toBe('Reference')
+  await editSearch(input, 'Ge')
+  const value = input.value
+  expect(await press(input, '@', { code: 'Digit2', altKey: true })).toBe(true)
+  expect(button('Media').getAttribute('aria-selected')).toBe('true')
+  expect(input.value).toBe(value)
+  expect(await press(document.activeElement!, '¡', { code: 'Digit1', altKey: true })).toBe(true)
+  expect(document.activeElement?.id).toBe('workspace-panel-cues')
 })
 
 it('keeps the active playlist and the selected browser visible in a resizable split view', async () => {
@@ -369,7 +406,7 @@ it('keeps the active playlist and the selected browser visible in a resizable sp
   await click(slidesPanel.querySelector<HTMLButtonElement>('[data-result-button][title="First verse"]')!)
   const preview = () => container.querySelector('.preview-panel--next .slide-text')?.textContent
   expect(preview()).toBe('First verse')
-  await click(button('Cue List'))
+  expect(await press(document.activeElement!, '1', { altKey: true })).toBe(true)
   expect(document.activeElement).toBe(cuePanel.querySelector('.cue-row--next > .cue-select'))
   expect(preview()).toBe('Welcome cue')
   expect(await press(document.activeElement!, 'Enter', { ctrlKey: true })).toBe(false)
@@ -760,12 +797,16 @@ it('opens the action panel with Command+Shift+P and filters actions and contextu
   await press(search(), 'ArrowUp')
   await editSearch(search(), 'no-such-action')
   expect(panel()!.querySelector('[role="status"]')?.textContent).toBe('No matches found.')
+  expect(await press(search(), '4', { altKey: true })).toBe(false)
+  await editSearch(search(), '⌥+4')
+  expect(selected().textContent).toContain('Slides')
+  expect(selected().textContent).toContain('Option+4')
   await editSearch(search(), '⌘+B')
   expect(selected().textContent).toContain('Bible lookup')
   await editSearch(search(), 'cmd+shift+b')
   expect(selected().textContent).toContain('Blackout')
   await act(async () => button('Shortcuts').click())
-  for (const keys of ['⌘+Shift+P', '⌘+Enter', '⌘+Shift+B', '⌘+M', '⌘+B', '⌘+T', 'Page Down', 'Backspace', '@', '/']) {
+  for (const keys of ['⌘+Shift+P', '⌘+Enter', '⌘+Shift+B', '⌘+M', '⌘+B', '⌘+T', 'Option+1', 'Option+2', 'Option+3', 'Option+4', 'Page Down', 'Backspace', '@', '/']) {
     expect(panel()!.querySelector('.action-results')?.textContent).toContain(keys)
   }
   await editSearch(search(), 'reference segment')
@@ -815,7 +856,7 @@ it('runs Go live for the queued cue from the action panel and preserves the queu
 
 it('focuses the Media search field from the Studio shortcut and preserves it across tab changes', async () => {
   await openStudio()
-  const mediaTab = container.querySelector<HTMLButtonElement>('[role="tab"][aria-keyshortcuts="Meta+M"]')!
+  const mediaTab = container.querySelector<HTMLButtonElement>('[role="tab"][aria-keyshortcuts~="Meta+M"]')!
   const panel = document.getElementById(mediaTab.getAttribute('aria-controls')!)!
   const search = panel.querySelector<HTMLInputElement>('input[type="search"]')!
 

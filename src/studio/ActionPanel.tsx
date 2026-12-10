@@ -97,7 +97,7 @@ function shortcutGroups(t: Translate, groups: ActionGroup[]) {
 
 function normalize(value: string) {
   return value.toLocaleLowerCase().normalize('NFD').replace(/\p{M}/gu, '')
-    .replace(/⌘|command/g, 'cmd').replace(/control/g, 'ctrl').replace(/\s*\+\s*/g, ' ')
+    .replace(/⌘|command/g, 'cmd').replace(/control/g, 'ctrl').replace(/⌥|option/g, 'alt').replace(/\s*\+\s*/g, ' ')
 }
 
 export function ActionPanel({ groups, workspace, onClose }: {
@@ -119,7 +119,7 @@ export function ActionPanel({ groups, workspace, onClose }: {
   const terms = filter.split(' ')
   function matches(value: string) {
     const normalized = normalize(value)
-    if (/^(cmd|ctrl) /.test(filter)) return normalized.includes(filter)
+    if (/^(cmd|ctrl|alt) /.test(filter)) return normalized.includes(filter)
     return terms.every(term => normalized.includes(term))
   }
   const actions = [...groups, ...local].flatMap(group => group.actions

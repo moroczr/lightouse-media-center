@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { BookOpen, FolderPlus, LibraryBig, Type } from 'lucide-react'
+import { FolderPlus, Type } from 'lucide-react'
 import { useLanguage } from '../shared/i18n'
 import { copyLibraryTextSlide, mediaCue, type Item, type Project, type Theme } from '../shared/model'
 import { Dialog } from './Editors'
@@ -8,20 +8,15 @@ import { ScriptureEditor } from './ScriptureEditor'
 import { TextSlideLibrary } from './TextSlideLibrary'
 import type { ViewMode } from './ViewModeSwitch'
 import { defineTabs, TabList } from './TabList'
+import { toolTabOptions, type ToolTab } from './workspaceTabs'
 
-const tabs = defineTabs('cue-picker', [
-  { id: 'media', label: 'Media', icon: LibraryBig },
-  { id: 'scripture', label: 'Bible lookup', icon: BookOpen },
-  { id: 'text', label: 'Slides', icon: Type },
-])
-
-export type CuePickerTab = (typeof tabs.options)[number]['id']
+const tabs = defineTabs('cue-picker', toolTabOptions)
 
 export function CuePickerDialog({
   tab, onTabChange, destination, project, busy, settingsRevision, textTheme, onAdd, onCreateText, onCreatePlaylist, onClose,
 }: {
-  tab: CuePickerTab
-  onTabChange: (tab: CuePickerTab) => void
+  tab: ToolTab
+  onTabChange: (tab: ToolTab) => void
   destination?: string
   project: Pick<Project, 'sources' | 'slideLibraries' | 'textLibrary'>
   busy: boolean

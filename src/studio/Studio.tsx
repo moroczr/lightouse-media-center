@@ -2,8 +2,8 @@ import { WorkspaceTransfer, type WorkspaceList } from './WorkspaceTransfer'
 import { invoke } from '@tauri-apps/api/core'
 import { useEffect, useEffectEvent, useMemo, useRef, useState, type CSSProperties } from 'react'
 import {
-  AudioLines, Ban, BookOpen, ChevronDown, ChevronLeft, ChevronRight, CircleAlert, Columns2, FolderPlus,
-  Image as ImageIcon, Keyboard, LibraryBig, ListMusic, ListPlus,
+  AudioLines, Ban, ChevronDown, ChevronLeft, ChevronRight, CircleAlert, Columns2, FolderPlus,
+  Image as ImageIcon, Keyboard, ListMusic, ListPlus,
   Monitor, MonitorOff, Paintbrush, PanelLeftClose, PanelLeftOpen, Pencil, Play, Plus, RadioTower, Save, Settings,
   Trash2, Type, Volume2, VolumeX, X,
 } from 'lucide-react'
@@ -24,7 +24,7 @@ import {
 import { formatScriptureCue, verseLabel, type PassageVerse } from '../shared/scripture'
 import { ActionPanel, panelShortcut, type ActionGroup } from './ActionPanel'
 import { CueList, ItemIcon } from './CueList'
-import { CuePickerDialog, type CuePickerTab } from './CuePickerDialog'
+import { CuePickerDialog } from './CuePickerDialog'
 import { Dialog, NameEditor, TextEditor } from './Editors'
 import { KioskBackgroundEditor } from './KioskBackgroundEditor'
 import { ScriptureEditor, type ScriptureLookup } from './ScriptureEditor'
@@ -36,12 +36,13 @@ import { SettingsDialog } from './Settings'
 import { useCueDrag, type CueListPlacement, type CueListPosition, type PreviewDropTarget } from './useCueDrag'
 import type { ViewMode } from './ViewModeSwitch'
 import { defineTabs, TabList } from './TabList'
+import { cueTabOptions, toolTabOptions, workspaceTabOptions, type ToolTab, type WorkspaceTab } from './workspaceTabs'
 import { WorkspaceDivider } from './WorkspaceDivider'
 
 type Editor =
   | { kind: 'settings' }
   | { kind: 'kiosk-background' }
-  | { kind: 'pick-cue'; parent: string; tab: CuePickerTab }
+  | { kind: 'pick-cue'; parent: string; tab: ToolTab }
   | { kind: 'one-off'; parent: string }
   | { kind: 'playlist'; parent: string }
   | { kind: 'save-playlist' }
@@ -54,8 +55,6 @@ type Editor =
   | { kind: 'delete-library'; folder: string }
   | { kind: 'delete-saved-slide'; item: LibraryTextSlide }
 
-type ToolTab = CuePickerTab
-type WorkspaceTab = 'cues' | ToolTab
 type TextPanel =
   | { kind: 'library' }
   | { kind: 'new-library' }
@@ -66,23 +65,10 @@ type TextPanel =
 const autoPlayDelayMs = 2000
 const stillCueDurationMs = 5000
 
-const libraryActions = {
-  media: { kind: 'media', shortcut: 'M' },
-  scripture: { kind: 'scripture', shortcut: 'B' },
-  text: { kind: 'text', shortcut: 'T' },
-} as const
-
-const cueTabOptions = [{ id: 'cues', label: 'Cue List', icon: ListMusic, dropTarget: 'playlist' }] as const
-const toolTabOptions = [
-  { id: 'media', label: 'Media', icon: LibraryBig, keyShortcut: `${COMMAND_KEY.aria}+${libraryActions.media.shortcut}` },
-  { id: 'scripture', label: 'Bible lookup', icon: BookOpen, keyShortcut: `${COMMAND_KEY.aria}+${libraryActions.scripture.shortcut}` },
-  { id: 'text', label: 'Slides', icon: Type, keyShortcut: `${COMMAND_KEY.aria}+${libraryActions.text.shortcut}` },
-] as const
-const workspaceTabs = defineTabs('workspace', [...cueTabOptions, ...toolTabOptions])
+const workspaceTabs = defineTabs('workspace', workspaceTabOptions)
 const cueTabs = defineTabs<WorkspaceTab>('workspace', cueTabOptions)
 const toolTabs = defineTabs('workspace', toolTabOptions)
 
-const libraryItems = Object.values(libraryActions)
 function errorText(reason: unknown) {
   return reason instanceof Error ? reason.message : String(reason)
 }
@@ -657,6 +643,28 @@ function StudioWorkspace({ saved, workspaces, onWorkspacesChanged }: {
   }
 
   useEffect(() => {
+    function switchTab(event: KeyboardEvent, id: WorkspaceTab) {
+      if (editor?.kind === 'pick-cue') {
+        if (id === 'cues') return
+        if (!event.repeat) setEditor({ ...editor, tab: id })
+      } else {
+        if (panelOpen || editor || document.querySelector('dialog[open]')) return
+        if (!event.repeat) activateTab(id, id !== 'cues')
+      }
+      event.preventDefault()
+    }
+
+    // Option can produce a symbol (including @ in Bible search). Match the
+    // physical number row before focused controls interpret that character.
+    function numberShortcut(event: KeyboardEvent) {
+      if (!event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || event.isComposing || event.defaultPrevented) return
+      const digit = event.code ? /^Digit([1-4])$/.exec(event.code)?.[1] : event.key
+      const tab = workspaceTabOptions.find(option => option.digit === digit)
+      if (!tab) return
+      switchTab(event, tab.id)
+      if (event.defaultPrevented) event.stopPropagation()
+    }
+
     function shortcuts(event: KeyboardEvent) {
       if (event.altKey || event[COMMAND_KEY.other] || event.isComposing || event.defaultPrevented) return
       const target = event.target
@@ -679,12 +687,8 @@ function StudioWorkspace({ saved, workspaces, onWorkspacesChanged }: {
           toggleBlackout()
           return
         }
-        if (dialogOpen && editor?.kind !== 'pick-cue') return
-        const action = libraryItems.find(item => item.shortcut === shortcut)
-        if (!action) return
-        event.preventDefault()
-        if (editor?.kind === 'pick-cue') setEditor({ ...editor, tab: action.kind })
-        else activateTab(action.kind, true)
+        const tool = toolTabOptions.find(option => option.letter === shortcut)
+        if (tool) switchTab(event, tool.id)
         return
       }
       if (dialogOpen || (target instanceof HTMLElement && target.closest('input, textarea, select, button, summary, [contenteditable]'))) return
@@ -695,8 +699,12 @@ function StudioWorkspace({ saved, workspaces, onWorkspacesChanged }: {
       }
     }
 
+    window.addEventListener('keydown', numberShortcut, true)
     window.addEventListener('keydown', shortcuts)
-    return () => window.removeEventListener('keydown', shortcuts)
+    return () => {
+      window.removeEventListener('keydown', numberShortcut, true)
+      window.removeEventListener('keydown', shortcuts)
+    }
   })
 
   function addItem(parent: string, item: Item) {
@@ -933,9 +941,8 @@ function StudioWorkspace({ saved, workspaces, onWorkspacesChanged }: {
         { label: t('Split view'), icon: Columns2, checked: splitView, run: () => changeSplitView(!splitView) },
         { label: sidebarAction, icon: sidebarOpen ? PanelLeftClose : PanelLeftOpen,
           keywords: sidebarOpen ? 'shrink left pane' : 'expand left pane', run: () => setSidebarOpen(!sidebarOpen) },
-        { label: t('Cue List'), icon: ListMusic, run: () => activateTab('cues') },
-        ...toolTabOptions.map(({ id, icon, label }) => ({
-          label: t(label), icon, shortcut: `${command}+${libraryActions[id].shortcut}`, run: () => activateTab(id, true),
+        ...workspaceTabOptions.map(({ id, icon, label, shortcut }) => ({
+          label: t(label), icon, shortcut, run: () => activateTab(id, id !== 'cues'),
         })),
         { label: t('Settings'), icon: Settings, run: () => setEditor({ kind: 'settings' }) },
       ] },

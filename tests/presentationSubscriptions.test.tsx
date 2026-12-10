@@ -195,6 +195,10 @@ it('opens the action panel with Ctrl+Shift+P and runs a browser action', async (
     .find(row => row.querySelector('span')?.textContent === name)!
   expect(option('Go live').textContent).toContain('Ctrl+Enter')
   expect(option('Media').textContent).toContain('Ctrl+M')
+  expect(option('Cue List').textContent).toContain('Alt+1')
+  expect(option('Media').textContent).toContain('Alt+2')
+  expect(option('Bible lookup').textContent).toContain('Alt+3')
+  expect(option('Slides').textContent).toContain('Alt+4')
   await act(async () => option('Media').click())
   expect(container.querySelector('#workspace-panel-media')?.hasAttribute('hidden')).toBe(false)
   await open()
