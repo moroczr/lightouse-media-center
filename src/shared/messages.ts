@@ -238,6 +238,7 @@ const hungarian = {
   'Next': 'Következő',
   'Send the previewed item to Kiosk': 'Az előnézetben lévő műsorelem vetítése',
   'Send the queued item to Kiosk (Enter)': 'Az előkészített műsorelem vetítése (Enter)',
+  'Send the queued item to Kiosk (Enter or {shortcut})': 'Az előkészített műsorelem vetítése (Enter vagy {shortcut})',
   'Auto play': 'Automatikus lejátszás',
   'Go live': 'Vetítés',
   'Bible view': 'Biblia nézete',

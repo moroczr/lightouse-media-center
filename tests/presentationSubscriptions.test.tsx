@@ -183,6 +183,31 @@ it('mirrors live video as small frames and stops capturing when the mirror is hi
   }
 })
 
+it('sends the selected cue to Kiosk with Ctrl+Enter and queues the next cue only once', async () => {
+  vi.mocked(bridge.loadProject).mockResolvedValue({
+    version: 1, displayId: null, sources: [], textLibrary: [], slideLibraries: [],
+    playlists: [{ id: 'list', kind: 'playlist', title: 'Service', children: [
+      { id: 'slides', kind: 'text', title: 'Slides', entries: [
+        { id: 'one', text: 'First' }, { id: 'two', text: 'Second' }, { id: 'three', text: 'Third' },
+      ] },
+    ] }],
+  })
+  await render(<><Studio /><Kiosk /></>)
+  await act(async () => container.querySelector<HTMLButtonElement>('.playlist-link')!.click())
+  await act(async () => container.querySelector<HTMLButtonElement>('.cue-select')!.click())
+  const second = container.querySelector<HTMLButtonElement>('[data-cue-order-item="two"] .cue-select')!
+  await act(async () => { second.focus(); second.click() })
+  const press = async (repeat: boolean) => {
+    const event = new KeyboardEvent('keydown', { key: 'Enter', ctrlKey: true, repeat, bubbles: true, cancelable: true })
+    await act(async () => { second.dispatchEvent(event) })
+    expect(event.defaultPrevented).toBe(true)
+  }
+  await press(false)
+  await press(true)
+  expectBothOutputs('Second')
+  expect(container.querySelector('.preview-panel--next .slide-text')?.textContent).toBe('Third')
+})
+
 it('auto plays the cue list after media finishes and cancels the still timer when unchecked', async () => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] })
   const kiosk = new BroadcastChannel('lighthouse-stage')

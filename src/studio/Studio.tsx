@@ -654,9 +654,15 @@ function StudioWorkspace({ saved, workspaces, onWorkspacesChanged }: {
 
   useEffect(() => {
     function shortcuts(event: KeyboardEvent) {
-      if (event.altKey || event[COMMAND_KEY.other] || event.repeat || event.isComposing || event.defaultPrevented) return
+      if (event.altKey || event[COMMAND_KEY.other] || event.isComposing || event.defaultPrevented) return
       const target = event.target
       const dialogOpen = editor || document.querySelector('dialog[open]')
+      if (event[COMMAND_KEY.pressed] && !event.shiftKey && event.key === 'Enter' && tab === 'cues' && !dialogOpen && queued) {
+        event.preventDefault()
+        if (!event.repeat) goLive()
+        return
+      }
+      if (event.repeat) return
       if (event[COMMAND_KEY.pressed]) {
         const shortcut = `${event.shiftKey ? 'Shift+' : ''}${event.key.toUpperCase()}`
         if (shortcut === 'Shift+B') {
@@ -1009,7 +1015,10 @@ function StudioWorkspace({ saved, workspaces, onWorkspacesChanged }: {
                         title={t('Cue next item (↓)')}><span>{t('Next')}</span><ChevronRight size={17} aria-hidden="true" /></button>
                       <button type="button" className="button button-primary" aria-label={t('Go live')}
                         disabled={!upcoming || !next || transmitting} onClick={goLive}
-                        title={t(browserPreview ? 'Send the previewed item to Kiosk' : 'Send the queued item to Kiosk (Enter)')}><RadioTower size={17} aria-hidden="true" /><span>{t('Go live')}</span></button>
+                        aria-keyshortcuts={tab === 'cues' ? `Enter ${COMMAND_KEY.aria}+Enter` : undefined}
+                        title={tab === 'cues'
+                          ? t('Send the queued item to Kiosk (Enter or {shortcut})', { shortcut: `${COMMAND_KEY.label}+Enter` })
+                          : t(browserPreview ? 'Send the previewed item to Kiosk' : 'Send the queued item to Kiosk (Enter)')}><RadioTower size={17} aria-hidden="true" /><span>{t('Go live')}</span></button>
                     </div>
                   </div>
                 </div>

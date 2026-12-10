@@ -372,6 +372,10 @@ it('keeps the active playlist and the selected browser visible in a resizable sp
   await click(button('Cue List'))
   expect(document.activeElement).toBe(cuePanel.querySelector('.cue-row--next > .cue-select'))
   expect(preview()).toBe('Welcome cue')
+  expect(await press(document.activeElement!, 'Enter', { ctrlKey: true })).toBe(false)
+  expect(await press(document.activeElement!, 'Enter', { metaKey: true })).toBe(true)
+  expect((await bridge.getStage()).cue?.id).toBe('welcome-entry')
+  await act(async () => { await bridge.present(null) })
   await click(cuePanel.querySelector<HTMLButtonElement>('button[title^="Cue Welcome"]')!)
   expect(slidesPanel.hidden).toBe(false)
 
