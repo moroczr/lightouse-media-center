@@ -31,12 +31,24 @@ struct Manifest {
 }
 
 #[derive(Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct CatalogProvenance {
+    source_file: Option<String>,
+    source_commit: Option<String>,
+    source_description: Option<String>,
+    changes_description: Option<String>,
+    license: Option<String>,
+    license_url: Option<String>,
+}
+
+#[derive(Deserialize, Serialize)]
 pub struct CatalogEdition {
     id: String,
     name: String,
     language: String,
     collection: Option<String>,
     source: Option<String>,
+    provenance: Option<CatalogProvenance>,
     books: u32,
     verses: u32,
     bytes: u64,
@@ -327,6 +339,28 @@ mod tests {
     use super::*;
 
     #[test]
+    fn catalog_exposes_source_details_when_provided() {
+        let mut input = serde_json::json!({
+            "id": "HU", "name": "Example Bible", "language": "hu", "source": "https://example.org",
+            "books": 1, "verses": 1, "bytes": 4096, "path": "hu/HU.sqlite3", "sha256": "0".repeat(64),
+        });
+        let legacy: CatalogEdition = serde_json::from_value(input.clone()).unwrap();
+        assert_eq!(legacy.source.as_deref(), Some("https://example.org"));
+        assert!(legacy.provenance.is_none());
+
+        input["provenance"] = serde_json::json!({
+            "sourceFile": "Karoli_b.tsv", "changesDescription": "Imported from TSV",
+        });
+        let edition: CatalogEdition = serde_json::from_value(input).unwrap();
+        let serialized = serde_json::to_value(&edition).unwrap();
+        assert_eq!(serialized["provenance"]["sourceFile"], "Karoli_b.tsv");
+        assert_eq!(
+            serialized["provenance"]["changesDescription"],
+            "Imported from TSV"
+        );
+    }
+
+    #[test]
     fn catalog_requires_safe_paths_and_unique_translation_ids() {
         fn edition(id: &str, path: &str) -> CatalogEdition {
             CatalogEdition {
@@ -335,6 +369,7 @@ mod tests {
                 language: "hu".into(),
                 collection: None,
                 source: None,
+                provenance: None,
                 books: 1,
                 verses: 1,
                 bytes: 4096,

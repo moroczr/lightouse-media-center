@@ -3,7 +3,38 @@ import { Check, Download, RefreshCw, Trash2 } from 'lucide-react'
 import { bible } from '../shared/bridge'
 import { useLanguage } from '../shared/i18n'
 import type { Message } from '../shared/messages'
-import { translationName, type BibleCatalog, type BibleDownloadProgress, type BibleSettings } from '../shared/model'
+import { translationName, type BibleCatalog, type BibleDownloadProgress, type BibleSettings, type CatalogEdition } from '../shared/model'
+
+function TranslationSource({ source, provenance }: Pick<CatalogEdition, 'source' | 'provenance'>) {
+  const { t } = useLanguage()
+  const details = [
+    ['Source description', provenance?.sourceDescription],
+    ['Source file', provenance?.sourceFile],
+    ['Source commit', provenance?.sourceCommit],
+    ['Changes', provenance?.changesDescription],
+    ['License', provenance?.license],
+    ['License address', provenance?.licenseUrl],
+  ] as const
+  const available = details.filter(([, value]) => value?.trim())
+  const address = source?.trim()
+  if (!address && !available.length) return null
+
+  return (
+    <div className="translation-source">
+      {address && <dl className="translation-source-address">
+        <dt>{t('Source')}</dt><dd>{address}</dd>
+      </dl>}
+      {!!available.length && <details>
+        <summary>{t('Source details')}</summary>
+        <dl className="translation-source-fields">
+          {available.map(([label, value]) => (
+            <div key={label}><dt>{t(label)}</dt><dd>{value}</dd></div>
+          ))}
+        </dl>
+      </details>}
+    </div>
+  )
+}
 
 export function BibleDownloads({ settings, busy, onBusyChange, onChange }: {
   settings: BibleSettings
@@ -96,6 +127,7 @@ export function BibleDownloads({ settings, busy, onBusyChange, onChange }: {
                   {installedId ? <Trash2 size={16} /> : <Download size={16} />}
                 </button>
               </div>
+              <TranslationSource source={edition.source} provenance={edition.provenance} />
               {progress?.id === edition.id && <progress aria-label={t('Downloading {name}', { name })}
                 value={progress.received} max={progress.total} />}
               {failure?.id === edition.id && <p className="settings-error" role="alert">{t(failure.message)}</p>}

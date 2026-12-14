@@ -616,6 +616,17 @@ button.icon-button:disabled { opacity: .35; }
 .translation-row .icon-button { flex: none; }
 .translation-details { display: grid; gap: 2px; min-width: 0; }
 .translation-details small { color: var(--muted); }
+.translation-source {
+  display: grid; gap: 5px; margin: -4px 11px 9px;
+  color: var(--muted); font-size: 12px; overflow-wrap: anywhere;
+}
+.translation-source dl, .translation-source dd { margin: 0; }
+.translation-source dt { font-weight: 700; }
+.translation-source-address { display: flex; flex-wrap: wrap; gap: 2px 6px; }
+.translation-source summary { width: fit-content; color: var(--accent); cursor: pointer; }
+.translation-source .translation-source-fields { display: grid; gap: 5px; margin-top: 5px; }
+.translation-source-fields > div { display: grid; grid-template-columns: minmax(0, 7rem) minmax(0, 1fr); gap: 8px; }
+.translation-source-fields dd { white-space: pre-line; }
 .translation-downloaded { background: var(--accent-surface); }
 .translation-status { display: flex; align-items: center; gap: 4px; color: var(--accent); font-size: 11px; }
 .translation-list .settings-error { margin: 0; padding: 0 11px 9px; }

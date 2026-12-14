@@ -71,6 +71,14 @@ export interface CatalogEdition extends Translation {
   language: string
   collection: string | null
   source: string | null
+  provenance?: {
+    sourceFile?: string | null
+    sourceCommit?: string | null
+    sourceDescription?: string | null
+    changesDescription?: string | null
+    license?: string | null
+    licenseUrl?: string | null
+  } | null
   books: number
   verses: number
   bytes: number
