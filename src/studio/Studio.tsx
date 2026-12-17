@@ -8,7 +8,7 @@ import {
   Trash2, Type, Volume2, VolumeX, X,
 } from 'lucide-react'
 import { COMMAND_KEY } from '../shared/commandKey'
-import { useLanguage } from '../shared/i18n'
+import { LanguagePicker, useLanguage } from '../shared/i18n'
 import { translateError } from '../shared/messages'
 import { useKioskBackground, useStage } from '../shared/presentationSubscriptions'
 import { useSlideThemes } from '../shared/SlideThemes'
@@ -185,7 +185,8 @@ export default function Studio() {
         event.preventDefault()
         if (!creating && name.trim()) void create()
       }}>
-        <h1>{t('Name your workspace')}</h1>
+        <h1>{t('Set up your workspace')}</h1>
+        <LanguagePicker disabled={creating} />
         <label>{t('Workspace name')}
           <input required autoFocus maxLength={120} disabled={creating} value={name} onChange={event => setName(event.target.value)} />
         </label>

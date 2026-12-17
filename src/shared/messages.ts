@@ -55,7 +55,7 @@ const hungarian = {
   'Create': 'Létrehozás',
   'Settings': 'Beállítások',
   'Workspaces': 'Munkaterületek',
-  'Name your workspace': 'Nevezd el a munkaterületed',
+  'Set up your workspace': 'Állítsd be a munkaterületed',
   'Workspace name': 'Munkaterület neve',
   'New workspace': 'Új munkaterület',
   'Rename workspace': 'Munkaterület átnevezése',

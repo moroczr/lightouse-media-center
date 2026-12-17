@@ -3,7 +3,7 @@ import { act, Profiler } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import * as bridge from '../src/shared/bridge'
-import { translate, writeLanguage } from '../src/shared/messages'
+import { readLanguage, translate, writeLanguage } from '../src/shared/messages'
 import { LanguageProvider } from '../src/shared/i18n'
 import { flatten, type Project, type SlideSettings } from '../src/shared/model'
 import { SlideThemesProvider } from '../src/shared/SlideThemes'
@@ -1298,9 +1298,19 @@ it('names the initial workspace, exports with packed media, and switches to an i
   vi.stubGlobal('__TAURI_INTERNALS__', { invoke: ipc })
 
   await openStudio()
-  expect(container.textContent).toContain('Name your workspace')
+  expect(container.textContent).toContain('Set up your workspace')
   expect(button('Create').disabled).toBe(true)
   await editSearch(container.querySelector('input')!, 'First')
+  const picker = container.querySelector<HTMLSelectElement>('form select')!
+  const chooseLanguage = (language: string) => act(async () => {
+    picker.value = language
+    picker.dispatchEvent(new Event('change', { bubbles: true }))
+  })
+  await chooseLanguage('hu')
+  expect(button(translate('hu', 'Create')).disabled).toBe(false)
+  expect(container.querySelector('input')?.value).toBe('First')
+  expect(readLanguage()).toBe('hu')
+  await chooseLanguage('en')
   const click = (label: string) => act(async () => button(label).click())
   await click('Create')
   expect(currentId).toBe(1)

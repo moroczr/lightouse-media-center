@@ -41,3 +41,16 @@ export function useLanguage() {
   if (!value) throw new Error('LanguageProvider is missing')
   return value
 }
+
+export function LanguagePicker({ disabled = false }: { disabled?: boolean }) {
+  const { language, setLanguage, t } = useLanguage()
+  return (
+    <label>
+      {t('Language')}
+      <select disabled={disabled} value={language} onChange={event => setLanguage(event.currentTarget.value as Language)}>
+        <option value="en" lang="en">English</option>
+        <option value="hu" lang="hu">Magyar</option>
+      </select>
+    </label>
+  )
+}

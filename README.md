@@ -75,7 +75,7 @@ Open **Settings → Bible → Available translations** to choose which translati
 
 ## Workspaces
 
-On first launch, name your workspace. If you already have a saved workspace, the name applies to your existing data. Use **Workspaces** above **Playlists** in the left sidebar to create, rename, or delete a workspace. To switch, select a workspace and choose **Switch workspace**. Creating a workspace makes it current. Each workspace has its own media sources, playlists, slides, Kiosk display and background, fade setting, slide appearance, and Bible translation choices.
+On first launch, choose your interface language and name your workspace. If you already have a saved workspace, the name applies to your existing data. Use **Workspaces** above **Playlists** in the left sidebar to create, rename, or delete a workspace. To switch, select a workspace and choose **Switch workspace**. Creating a workspace makes it current. Each workspace has its own media sources, playlists, slides, Kiosk display and background, fade setting, slide appearance, and Bible translation choices.
 
 Choose **Export current workspace** to save a **.lhworkspace** file. Enable **Pack media files with the workspace** to include the supported media in your source folders and the files used by media cues. On import, Lighthouse creates a new named workspace and extracts packed media to its own folder under the app data directory. The imported playlists and sources use paths in that folder. If the archive only has references, Lighthouse keeps the references whose files or folders exist on the receiving computer.
 

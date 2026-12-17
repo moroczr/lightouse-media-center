@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { BookOpen, Download, Globe, Images, Type } from 'lucide-react'
-import { useLanguage } from '../shared/i18n'
-import type { Language, Message } from '../shared/messages'
+import { LanguagePicker, useLanguage } from '../shared/i18n'
+import type { Message } from '../shared/messages'
 import { bible, desktop } from '../shared/bridge'
 import { translationName, type BibleSettings } from '../shared/model'
 import { Dialog } from './Editors'
@@ -27,7 +27,7 @@ type Tab = (typeof tabs.options)[number]['id']
 export function SettingsDialog({ onClose, onBibleChange }: {
   onClose: () => void; onBibleChange: () => void
 }) {
-  const { language, setLanguage, t } = useLanguage()
+  const { t } = useLanguage()
   const [tab, setTab] = useState<Tab>('general')
   const [settings, setSettings] = useState<BibleSettings>()
   const [busy, setBusy] = useState(false)
@@ -78,13 +78,7 @@ export function SettingsDialog({ onClose, onBibleChange }: {
       <TabList tabs={tabs} selected={tab} onChange={id => { if (!busy) setTab(id) }} label="Settings sections" />
       <section {...tabs.panelProps('general', tab)}>
         <div className="editor">
-          <label>
-            {t('Language')}
-            <select value={language} onChange={event => setLanguage(event.currentTarget.value as Language)}>
-              <option value="en" lang="en">English</option>
-              <option value="hu" lang="hu">Magyar</option>
-            </select>
-          </label>
+          <LanguagePicker />
         </div>
       </section>
       <section {...tabs.panelProps('bible', tab)}>
