@@ -394,6 +394,45 @@ it('restores the last Fade setting in a fresh browser session', async () => {
   }
 })
 
+it.each(['video', 'audio'] as const)('keeps the selected timeline position while a playing %s seeks', async kind => {
+  const command = deferred<Stage>()
+  const onPlayback = vi.fn(() => command.promise)
+  vi.spyOn(HTMLMediaElement.prototype, 'readyState', 'get').mockReturnValue(4)
+  vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue()
+  const initial: Stage = {
+    ...emptyStage, revision: 1, duration: 60, position: 7, playing: true,
+    cue: { id: 'media', kind, title: 'Media cue', url: '/media' },
+  }
+  const show = (stage: Stage) => render(<>
+    <Preview stage={stage} standby={null} next={null} nextError="" kiosk busy={false}
+      dropTarget={null} browserDrag={false} onBlackout={vi.fn()} onNavigateVerse={vi.fn()} onPlayback={onPlayback} />
+    <Audience cue={stage.cue} stage={stage} output />
+  </>)
+  await show(initial)
+  const timeline = container.querySelector<HTMLInputElement>('.media-timeline')!
+  const media = container.querySelector<HTMLMediaElement>(`.audience--output ${kind}`)!
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(timeline, '44')
+    timeline.dispatchEvent(new Event('input', { bubbles: true }))
+    timeline.dispatchEvent(new Event('change', { bubbles: true }))
+  })
+  expect(onPlayback).toHaveBeenCalledExactlyOnceWith({ kind: 'seek', position: 44 })
+  expect(timeline.valueAsNumber).toBe(44)
+
+  await show({ ...initial, position: 8 })
+  expect(timeline.valueAsNumber).toBe(44)
+
+  const sought = { ...initial, position: 44, playbackRevision: 1, seek: { position: 44, revision: 1 } }
+  await act(async () => command.resolve(sought))
+  expect(timeline.valueAsNumber).toBe(44)
+
+  await show(sought)
+  expect(media.currentTime).toBe(44)
+  expect(container.querySelector<HTMLButtonElement>('[aria-label="Pause media"]')?.disabled).toBe(false)
+  await show({ ...sought, position: 45 })
+  expect(timeline.valueAsNumber).toBe(45)
+})
+
 it('fades Kiosk audio for mute and transport while preserving the selected volume', async () => {
   vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'performance'] })
   const playing = new WeakSet<HTMLMediaElement>()

@@ -22,7 +22,7 @@ interface PreviewProps {
   onBlackout: () => void
   onNavigateVerse: (verse: PassageVerse) => void
   textNavigation?: { index: number; total: number; onMove: (direction: -1 | 1) => void }
-  onPlayback: (action: PlaybackAction) => void
+  onPlayback: (action: PlaybackAction) => Promise<Stage | undefined>
 }
 
 function CueDropScreen({ children, target, prompt, active }: {
@@ -38,13 +38,17 @@ function CueDropScreen({ children, target, prompt, active }: {
 
 function MediaPlayback({ stage, onAction }: {
   stage: Stage
-  onAction: (action: PlaybackAction) => void
+  onAction: PreviewProps['onPlayback']
 }) {
   const { t } = useLanguage()
   const timeline = useRef<HTMLInputElement>(null)
   const [draft, setDraft] = useState<number | null>(null)
+  const [pendingSeek, setPendingSeek] = useState<{ position: number; playbackRevision?: number }>()
   const duration = stage.duration
-  const position = Math.min(draft ?? stage.position, duration)
+  // The command can resolve before Studio receives the updated stage.
+  const awaitingSeek = pendingSeek && (pendingSeek.playbackRevision === undefined
+    || stage.playbackRevision < pendingSeek.playbackRevision)
+  const position = Math.min(draft ?? (awaitingSeek ? pendingSeek.position : stage.position), duration)
   const canSeek = duration > 0
 
   useEffect(() => {
@@ -52,8 +56,15 @@ function MediaPlayback({ stage, onAction }: {
     if (!input) return
     // The native change event commits a drag after the final input event.
     const commit = () => {
-      onAction({ kind: 'seek', position: input.valueAsNumber })
+      const request = { position: input.valueAsNumber }
+      setPendingSeek(request)
       setDraft(null)
+      void onAction({ kind: 'seek', position: request.position }).then(updated => {
+        setPendingSeek(current => {
+          if (current !== request) return current
+          return updated && { ...request, playbackRevision: updated.playbackRevision }
+        })
+      })
     }
     input.addEventListener('change', commit)
     return () => input.removeEventListener('change', commit)

@@ -635,7 +635,7 @@ function StudioWorkspace({ saved, workspaces, onWorkspacesChanged }: {
   }
 
   async function updateStage(action: ReturnType<typeof present>) {
-    try { await action }
+    try { return await action }
     catch (reason) { tell(errorText(reason), true) }
   }
 
@@ -1060,7 +1060,7 @@ function StudioWorkspace({ saved, workspaces, onWorkspacesChanged }: {
               textNavigation={liveTextIndex >= 0 && liveTextCues.length > 1 ? {
                 index: liveTextIndex, total: liveTextCues.length, onMove: showAdjacentTextSlide,
               } : undefined}
-              onPlayback={action => void updateStage(controlPlayback(stage.revision, action))}
+              onPlayback={action => updateStage(controlPlayback(stage.revision, action))}
             />
 
             {[
