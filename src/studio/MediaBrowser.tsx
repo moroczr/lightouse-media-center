@@ -13,7 +13,12 @@ import type { CueDragStart } from './useCueDrag'
 export type MediaFilter = 'all' | MediaFile['kind']
 type CatalogFile = MediaFile & { folder: string; location: string }
 type CatalogFolder = { kind: 'folder'; source: Source; folder: string; name: string }
-type LibraryCatalog = { source: Source; folders: Set<string>; files: CatalogFile[] }
+type LibraryCatalog = {
+  source: Source
+  folders: Set<string>
+  foldersByKind: Map<MediaFile['kind'], Set<string>>
+  files: CatalogFile[]
+}
 type MediaLocation = { kind: 'source'; id: string; folder: string } | { kind: 'file'; file: MediaFile }
 
 const filters: { value: MediaFilter; label: Message }[] = [
@@ -41,17 +46,30 @@ function rowKey(item: CatalogFile | CatalogFolder) {
   return item.kind === 'folder' ? JSON.stringify([item.source.id, item.folder]) : item.path
 }
 
+function addFolderPath(folders: Set<string>, folder: string) {
+  for (let path = folder; path && !folders.has(path); path = parentFolder(path)) {
+    folders.add(path)
+  }
+}
+
 function buildCatalog(source: Source, entries: MediaEntry[]): LibraryCatalog {
   const folders = new Set<string>()
+  const foldersByKind = new Map<MediaFile['kind'], Set<string>>()
   const files: CatalogFile[] = []
   for (const entry of entries) {
     const folder = entry.kind === 'folder' ? entry.relativePath : parentFolder(entry.relativePath ?? entry.name)
-    for (let path = folder; path && !folders.has(path); path = parentFolder(path)) {
-      folders.add(path)
+    addFolderPath(folders, folder)
+    if (entry.kind === 'folder') continue
+
+    let matchingFolders = foldersByKind.get(entry.kind)
+    if (!matchingFolders) {
+      matchingFolders = new Set()
+      foldersByKind.set(entry.kind, matchingFolders)
     }
-    if (entry.kind !== 'folder') files.push({ ...entry, folder, location: folderLabel(source, folder) })
+    addFolderPath(matchingFolders, folder)
+    files.push({ ...entry, folder, location: folderLabel(source, folder) })
   }
-  return { source, folders, files }
+  return { source, folders, foldersByKind, files }
 }
 
 export function MediaBrowser({ sources, filter, onFilterChange, view, onViewChange, onAddFolder, onRemoveFolder, active = true, busy, onSave, onAdd, onPreview, onLive, onCuePointerDown }: {
@@ -83,11 +101,11 @@ export function MediaBrowser({ sources, filter, onFilterChange, view, onViewChan
   const folder = location?.kind === 'source' && source ? location.folder : ''
   const openedFile = location?.kind === 'file' ? location.file : undefined
   const atRoot = !source && !openedFile
-  const searchAllSources = atRoot && !!query.trim()
+  const scanAllSources = atRoot && (!!query.trim() || filter !== 'all')
   const scanSources = useMemo(() => {
     if (source) return [source]
-    return searchAllSources ? sources : []
-  }, [source, searchAllSources, sources])
+    return scanAllSources ? sources : []
+  }, [source, scanAllSources, sources])
 
   useEffect(() => {
     if (location?.kind === 'source' && !source) {
@@ -122,8 +140,13 @@ export function MediaBrowser({ sources, filter, onFilterChange, view, onViewChan
     const inScope = (path: string) => search
       ? !folder || path === folder || path.startsWith(`${folder}/`)
       : path === folder
+    const libraries = current?.libraries ?? []
+    const matchingSources = filter === 'all' ? undefined : new Set(
+      libraries.filter(library => library.foldersByKind.has(filter)).map(library => library.source.id),
+    )
     const folders = atRoot
-      ? sources.filter(source => matches(source.name) || (desktop && matches(source.path))).map(source => folderRow(source, ''))
+      ? sources.filter(source => (!matchingSources || matchingSources.has(source.id))
+        && (matches(source.name) || (desktop && matches(source.path)))).map(source => folderRow(source, ''))
       : []
     const files = new Map<string, CatalogFile>()
 
@@ -132,8 +155,10 @@ export function MediaBrowser({ sources, filter, onFilterChange, view, onViewChan
         && !files.has(file.path)) files.set(file.path, file)
     }
 
-    for (const library of current?.libraries ?? []) {
-      for (const path of library.folders) {
+    for (const library of libraries) {
+      if (atRoot && !search) continue
+      const paths = filter === 'all' ? library.folders : library.foldersByKind.get(filter) ?? []
+      for (const path of paths) {
         if (path === folder || !inScope(search ? path : parentFolder(path))) continue
         const row = folderRow(library.source, path)
         if (matches(row.name)) folders.push(row)

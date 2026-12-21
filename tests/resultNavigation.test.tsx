@@ -7,7 +7,7 @@ import { LanguageProvider } from '../src/shared/i18n'
 import { writeLanguage } from '../src/shared/messages'
 import type { LibraryTextSlide, MediaFile } from '../src/shared/model'
 import { SlideThemesProvider } from '../src/shared/SlideThemes'
-import { MediaBrowser } from '../src/studio/MediaBrowser'
+import { MediaBrowser, type MediaFilter } from '../src/studio/MediaBrowser'
 import { ScriptureEditor } from '../src/studio/ScriptureEditor'
 import { TextSlideLibrary } from '../src/studio/TextSlideLibrary'
 
@@ -54,11 +54,12 @@ it('leaves focus in an empty search and picks a single media result only on Ente
   const picker = (filter: 'video' | 'all') => <MediaBrowser sources={[source]} filter={filter}
     onFilterChange={vi.fn()} view="list" onViewChange={vi.fn()} busy={false} onSave={pick} />
 
-  await render(picker('video'))
+  await render(picker('all'))
   const library = container.querySelector<HTMLButtonElement>('.media-result')!
   expect(library.textContent).toContain(source.name)
   expect(bridge.listMedia).not.toHaveBeenCalled()
   await act(async () => library.click())
+  await render(picker('video'))
   const search = container.querySelector<HTMLInputElement>('input[type="search"]')!
   search.focus()
   expect(await press('ArrowDown')).toBe(false)
@@ -82,6 +83,52 @@ it('leaves focus in an empty search and picks a single media result only on Ente
   expect(pick).not.toHaveBeenCalled()
   expect(await press('Enter')).toBe(true)
   expect(pick).toHaveBeenCalledExactlyOnceWith(expect.objectContaining(file))
+})
+
+it('shows only libraries and folders containing the selected media type', async () => {
+  const collection = { id: 'media', name: 'Collection', path: '/media' }
+  const sources = [collection, source]
+  vi.spyOn(bridge, 'listMedia').mockImplementation(async library => library === collection ? [
+    { kind: 'folder', relativePath: 'Empty' },
+    { kind: 'video', name: 'Trailer', path: '/media/Clips/Highlights/trailer.mp4', relativePath: 'Clips/Highlights/trailer.mp4' },
+    { kind: 'audio', name: 'Theme', path: '/media/Clips Archive/theme.mp3', relativePath: 'Clips Archive/theme.mp3' },
+    { kind: 'image', name: 'Cover', path: '/media/cover.png' },
+  ] : [file])
+  const picker = (filter: MediaFilter) => <MediaBrowser sources={sources} filter={filter}
+    onFilterChange={vi.fn()} view="list" onViewChange={vi.fn()} busy={false} onSave={vi.fn()} />
+  const rows = () => [...container.querySelectorAll<HTMLButtonElement>('.media-result')]
+  const names = () => rows().map(row => row.querySelector('strong')?.textContent)
+
+  await render(picker('video'))
+  expect(names()).toEqual(['Collection'])
+
+  const search = container.querySelector<HTMLInputElement>('input[type="search"]')!
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(search, 'Clips')
+    search.dispatchEvent(new Event('input', { bubbles: true }))
+  })
+  expect(names()).toEqual(['Clips', 'Trailer'])
+  await act(async () => rows()[0].click())
+  expect(names()).toEqual(['Highlights'])
+  await act(async () => rows()[0].click())
+  expect(names()).toEqual(['Trailer'])
+
+  const breadcrumb = (name: string) => [...container.querySelectorAll('nav button')]
+    .find(button => button.textContent === name) as HTMLButtonElement
+  await act(async () => breadcrumb('Collection').click())
+  expect(names()).toEqual(['Clips'])
+  await render(picker('audio'))
+  expect(names()).toEqual(['Clips Archive'])
+  await render(picker('image'))
+  expect(names()).toEqual(['Cover'])
+  await render(picker('all'))
+  expect(names()).toEqual(['Clips', 'Clips Archive', 'Empty', 'Cover'])
+
+  await act(async () => breadcrumb('Media sources').click())
+  await render(picker('image'))
+  expect(names()).toEqual(['Collection'])
+  await render(picker('audio'))
+  expect(names()).toEqual(['Collection', 'Music'])
 })
 
 it('moves through a partial slide grid and returns from search to the selected result', async () => {
