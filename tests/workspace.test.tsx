@@ -324,7 +324,7 @@ it.each([
     expectSelected(1, true)
   } else {
     const offset = opener ? 2 : 1
-    for (const i of [last, 1, 0]) {
+    for (const i of [opener ? last : last - 1, 1, 0]) {
       const digit = i + offset
       expect(tabs[i].getAttribute('aria-keyshortcuts')?.split(' ')).toContain(`Alt+${digit}`)
       expect(await press(document.activeElement!, String(digit), { altKey: true })).toBe(true)
@@ -338,6 +338,13 @@ it.each([
     expectSelected(2)
     expect(await press(tabs[2], 'b', { metaKey: true })).toBe(true)
     expectSelected(1)
+    expect(await press(document.activeElement!, 'k', { metaKey: true })).toBe(false)
+    expectSelected(1)
+  } else if (!opener) {
+    expect(tabs[last].textContent).toBe('Kiosk history')
+    expect(tabs[last].getAttribute('aria-keyshortcuts')).toBe('Meta+K')
+    expect(await press(document.activeElement!, 'k', { metaKey: true })).toBe(true)
+    expectSelected(last)
   }
 })
 
@@ -396,7 +403,7 @@ it('keeps the active playlist and the selected browser visible in a resizable sp
     container.querySelectorAll(`[role="tablist"][aria-label="${label}"] [role="tab"]`), tab => tab.textContent,
   )
   expect(tabNames('Cue List')).toEqual(['Cue List'])
-  expect(tabNames('Browse cues')).toEqual(['Media', 'Bible lookup', 'Slides'])
+  expect(tabNames('Browse cues')).toEqual(['Media', 'Bible lookup', 'Slides', 'Kiosk history'])
   expect(button('Slides').getAttribute('aria-selected')).toBe('true')
   expect(cuePanel.hidden).toBe(false)
   expect(slidesPanel.hidden).toBe(false)
@@ -417,6 +424,10 @@ it('keeps the active playlist and the selected browser visible in a resizable sp
   expect(slidesPanel.hidden).toBe(false)
 
   await press(button('Slides'), 'ArrowRight')
+  expect(button('Kiosk history').getAttribute('aria-selected')).toBe('true')
+  expect(document.getElementById('workspace-panel-history')?.hidden).toBe(false)
+  expect(cuePanel.hidden).toBe(false)
+  await press(button('Kiosk history'), 'ArrowRight')
   expect(button('Media').getAttribute('aria-selected')).toBe('true')
   const divider = container.querySelector<HTMLElement>('[role="separator"]')!
   const workspace = divider.parentElement!
@@ -438,7 +449,7 @@ it('keeps the active playlist and the selected browser visible in a resizable sp
   expect(width()).toBe('55%')
 
   await click(toggle)
-  expect(tabNames('Presentation workspace')).toEqual(['Cue List', 'Media', 'Bible lookup', 'Slides'])
+  expect(tabNames('Presentation workspace')).toEqual(['Cue List', 'Media', 'Bible lookup', 'Slides', 'Kiosk history'])
   expect(cuePanel.hidden).toBe(false)
   expect(slidesPanel.hidden).toBe(true)
   expect(container.querySelector('[role="separator"]')).toBeNull()

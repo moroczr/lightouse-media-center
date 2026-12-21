@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { ChevronRight, Folder, FolderPlus, Import, Pencil, Plus, Search, Trash2 } from 'lucide-react'
+import { ChevronRight, Folder, FolderPlus, Import, Pencil, Plus, Trash2 } from 'lucide-react'
 import { Audience } from '../shared/Audience'
 import { useLanguage } from '../shared/i18n'
 import { translateError } from '../shared/messages'
@@ -7,7 +7,7 @@ import { textSlideCues, type LibraryTextSlide, type Theme } from '../shared/mode
 import { BackgroundPicker } from './BackgroundPicker'
 import { ItemIcon } from './CueList'
 import { AddToPlaylistButton } from './Editors'
-import { ResultBrowser, useResultBrowser, type BrowserItem } from './ResultBrowser'
+import { ResultBrowser, ResultSearchBox, useResultBrowser, type BrowserItem } from './ResultBrowser'
 import { ViewModeSwitch, type ViewMode } from './ViewModeSwitch'
 import type { CueDragStart } from './useCueDrag'
 
@@ -151,14 +151,9 @@ export function TextSlideLibrary({
   return (
     <div className="editor text-library" onKeyDown={browser.onKeyDown}>
       <div className="text-library-toolbar">
-        <label className="search-box">
-          <Search size={17} aria-hidden="true" />
-          <input type="search" aria-label={t(opened ? 'Search these slides' : 'Search saved text slides')} placeholder={opened ? t('Search these slides') : folder ? t('Search this library') : t('Search all libraries')} value={query}
-            ref={element => {
-              searchInput.current = element
-              if (element) element.autofocus = true
-            }} onKeyDown={browser.onSearchKeyDown} onChange={event => setQuery(event.target.value)} />
-        </label>
+        <ResultSearchBox browser={browser} inputRef={searchInput} label={t(opened ? 'Search these slides' : 'Search saved text slides')}
+          placeholder={t(opened ? 'Search these slides' : folder ? 'Search this library' : 'Search all libraries')}
+          value={query} onChange={setQuery} />
         {actions.kind === 'browse' && !opened && (libraries.includes(folder) ? (
           <>
             <button type="button" className="button button-primary" onClick={() => actions.onCreate(folder)}>

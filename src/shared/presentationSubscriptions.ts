@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
-import { getStage, listenStage, listenKioskBackground, loadKioskBackground } from './bridge'
-import { emptyStage, type BackgroundImage, type Stage } from './model'
+import { getKioskHistory, getStage, listenKioskHistory, listenStage, listenKioskBackground, loadKioskBackground } from './bridge'
+import { emptyStage, type BackgroundImage, type KioskHistoryEntry, type Stage } from './model'
 
 function useSubscribedValue<T>(
   initial: T, listen: (receive: (value: T) => void) => Promise<() => void>, load: () => Promise<T>,
@@ -59,4 +59,8 @@ export function useStage(initial: Stage = emptyStage) {
 export function useKioskBackground() {
   const { value: background, error } = useSubscribedValue<BackgroundImage | null>(null, listenKioskBackground, loadKioskBackground)
   return { background, error }
+}
+
+export function useKioskHistory() {
+  return useSubscribedValue<KioskHistoryEntry[]>([], listenKioskHistory, getKioskHistory)
 }

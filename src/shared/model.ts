@@ -172,6 +172,12 @@ export type AudienceScriptureCue = ScriptureCue & { text: string; caption: strin
 
 export type AudienceCue = AudienceTextCue | AudienceScriptureCue | (ItemBase & { kind: MediaFile['kind']; url: string })
 
+export interface KioskHistoryEntry {
+  id: string
+  cue: AudienceCue
+  shownAt: number
+}
+
 export type PlaybackAction =
   | { kind: 'play' | 'pause' | 'stop' }
   | { kind: 'seek'; position: number }

@@ -8,15 +8,15 @@ import { ScriptureEditor } from './ScriptureEditor'
 import { TextSlideLibrary } from './TextSlideLibrary'
 import type { ViewMode } from './ViewModeSwitch'
 import { defineTabs, TabList } from './TabList'
-import { toolTabOptions, type ToolTab } from './workspaceTabs'
+import { sourceTabOptions, type SourceTab } from './workspaceTabs'
 
-const tabs = defineTabs('cue-picker', toolTabOptions)
+const tabs = defineTabs('cue-picker', sourceTabOptions)
 
 export function CuePickerDialog({
   tab, onTabChange, destination, project, busy, settingsRevision, textTheme, onAdd, onCreateText, onCreatePlaylist, onClose,
 }: {
-  tab: ToolTab
-  onTabChange: (tab: ToolTab) => void
+  tab: SourceTab
+  onTabChange: (tab: SourceTab) => void
   destination?: string
   project: Pick<Project, 'sources' | 'slideLibraries' | 'textLibrary'>
   busy: boolean

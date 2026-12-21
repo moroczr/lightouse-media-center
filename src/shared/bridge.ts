@@ -3,7 +3,7 @@ import { listen } from '@tauri-apps/api/event'
 import { addBrowserSlideBackground, loadBrowserSlideSettings, saveBrowserDefaultSlideTheme } from './browserSlideSettings'
 import {
   type AudienceCue, type AudienceTextCue, type BibleCatalog, type BibleDownloadProgress, type BiblePreferences, type BibleSettings, type Book, type Cue, type Display, type Group, type BackgroundImage, type MediaEntry, type MediaFile, type PlaybackAction, type Project,
-  type Reference, type SavedProject, type SlideKind, type SlideSettings, type Source, type Stage, type TextCue, type Theme, type Verse, emptyStage, hasPlayback, normalizeProject,
+  type KioskHistoryEntry, type Reference, type SavedProject, type SlideKind, type SlideSettings, type Source, type Stage, type TextCue, type Theme, type Verse, emptyStage, hasPlayback, normalizeProject,
 } from './model'
 import { formatScriptureCue, readAdjacentVerses, verseLabel } from './scripture'
 import { readLanguage, translate, type Message } from './messages'
@@ -24,12 +24,15 @@ const backgroundKey = 'nemesa-kiosk-background'
 const backgroundEvent = 'kiosk-background-updated'
 const slideSettingsEvent = 'slide-settings-updated'
 const stageEvent = 'lighthouse-stage'
+const kioskHistoryEvent = 'kiosk-history-updated'
+const kioskCueShownEvent = 'kiosk-cue-shown'
 const channel = desktop ? null : new BroadcastChannel(stageEvent)
 const browserFiles = new Map<string, { file: File; media: MediaFile }>()
 const browserFolders = new Map<string, Set<string>>()
 const browserUrls = new Map<string, string>()
 let popup: Window | null = null
 let browserStage: Stage = { ...emptyStage, fade: !desktop && localStorage.getItem(fadeKey) === 'true' }
+let browserKioskHistory: KioskHistoryEntry[] = []
 
 type VerseSearchEntry = {
   translation: string
@@ -236,6 +239,41 @@ export async function listenStage(callback: (stage: Stage) => void) {
 
 export function getStage(): Promise<Stage> {
   return desktop ? invoke('get_stage') : Promise.resolve(browserStage)
+}
+
+export async function recordKioskCue(cue: AudienceCue) {
+  // Media and Bible lookup create new cue IDs each time an item is sent.
+  const itemKey = cue.kind === 'scripture'
+    ? [cue.reference.translation, cue.reference.book, cue.reference.chapter, cue.reference.verse]
+    : 'url' in cue ? cue.url : cue.id
+  const entry: KioskHistoryEntry = { id: JSON.stringify([cue.kind, itemKey]), cue, shownAt: Date.now() }
+  if (desktop) return invoke<void>('record_kiosk_cue', { entry })
+  channel?.postMessage({ type: kioskCueShownEvent, entry })
+  window.dispatchEvent(new CustomEvent(kioskCueShownEvent, { detail: entry }))
+}
+
+export async function getKioskHistory(): Promise<KioskHistoryEntry[]> {
+  return desktop ? invoke('get_kiosk_history') : browserKioskHistory
+}
+
+export async function listenKioskHistory(callback: (entries: KioskHistoryEntry[]) => void) {
+  if (desktop) return listen<KioskHistoryEntry[]>(kioskHistoryEvent, event => callback(event.payload))
+  function record(entry: KioskHistoryEntry) {
+    if (browserKioskHistory.some(item => item.id === entry.id && item.shownAt > entry.shownAt)) return
+    browserKioskHistory = [entry, ...browserKioskHistory.filter(item => item.id !== entry.id)]
+      .sort((a, b) => b.shownAt - a.shownAt)
+    callback(browserKioskHistory)
+  }
+  const local = (event: Event) => record((event as CustomEvent<KioskHistoryEntry>).detail)
+  const remote = (event: MessageEvent) => {
+    if (event.data?.type === kioskCueShownEvent) record(event.data.entry)
+  }
+  window.addEventListener(kioskCueShownEvent, local)
+  channel?.addEventListener('message', remote)
+  return () => {
+    window.removeEventListener(kioskCueShownEvent, local)
+    channel?.removeEventListener('message', remote)
+  }
 }
 
 export function present(cue: AudienceCue | null, expectedRevision?: number): Promise<Stage> {

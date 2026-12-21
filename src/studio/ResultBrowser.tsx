@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, type KeyboardEvent, type PointerEvent, type ReactNode, type Ref } from 'react'
-import { ChevronRight, ListPlus } from 'lucide-react'
+import { ChevronRight, ListPlus, Search } from 'lucide-react'
 import { COMMAND_KEY } from '../shared/commandKey'
 import { useLanguage } from '../shared/i18n'
 import type { ItemKind } from '../shared/model'
@@ -14,7 +14,7 @@ export type BrowserItem = {
   title?: string
   icon?: ReactNode
   thumbnail?: ReactNode
-  badge?: string
+  badge?: ReactNode
   actions?: ReactNode
   add?: () => void
   kind?: ItemKind
@@ -95,6 +95,27 @@ export function useResultBrowser(options: BrowserOptions) {
   }
 
   return { ...options, listRef, onKeyDown, onSearchKeyDown, onResultFocus, cancelPendingFocus }
+}
+
+export function ResultSearchBox({ browser, label, placeholder = label, value, onChange, inputRef }: {
+  browser: Pick<ReturnType<typeof useResultBrowser>, 'onSearchKeyDown' | 'cancelPendingFocus'>
+  label: string
+  placeholder?: string
+  value: string
+  onChange: (value: string) => void
+  inputRef?: Ref<HTMLInputElement>
+}) {
+  return (
+    <label className="search-box">
+      <Search size={17} aria-hidden="true" />
+      <input type="search" ref={inputRef} aria-label={label} placeholder={placeholder} value={value}
+        onKeyDown={browser.onSearchKeyDown} onBlur={browser.cancelPendingFocus}
+        onChange={event => {
+          browser.cancelPendingFocus()
+          onChange(event.target.value)
+        }} />
+    </label>
+  )
 }
 
 const layouts = {

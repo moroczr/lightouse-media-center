@@ -57,6 +57,107 @@ function expectBothOutputs(text: string) {
   expect(container.querySelector('.audience--output .slide-text')?.textContent).toBe(text)
 }
 
+it('records each cue at its latest showing, filters history, and replays the chosen cue', async () => {
+  const now = vi.spyOn(Date, 'now').mockReturnValue(1000)
+  const first = { id: 'media-pick-1', title: 'Welcome', kind: 'image', url: '/welcome.jpg' } as const
+  const verse = {
+    ...slide('John 1:1'), kind: 'scripture', caption: 'John 1:1', text: 'In the beginning was the Word',
+    reference: { translation: 'kjv', book: 'John', chapter: 1, verse: 1 },
+  } as const
+  await render(<Studio />)
+  await act(async () => { await bridge.present(first) })
+  expect(await bridge.getKioskHistory()).toEqual([])
+
+  await render(<><Studio /><Kiosk /></>)
+  await act(async () => { container.querySelector<HTMLButtonElement>('#workspace-tab-history')!.click() })
+  const panel = container.querySelector<HTMLElement>('#workspace-panel-history')!
+  const shown = () => Array.from(panel.querySelectorAll('li'), row => [
+    row.querySelector('strong')?.textContent,
+    row.querySelector('time')?.dateTime,
+  ])
+  expect(shown()).toEqual([['Welcome', new Date(1000).toISOString()]])
+
+  now.mockReturnValue(2000)
+  await act(async () => { await bridge.setBlackout(true); await bridge.present(slide('Announcement')) })
+  expect(shown()).toEqual([['Welcome', new Date(1000).toISOString()]])
+  now.mockReturnValue(3000)
+  await act(async () => { await bridge.setBlackout(false) })
+  expect(shown()).toEqual([
+    ['Announcement', new Date(3000).toISOString()],
+    ['Welcome', new Date(1000).toISOString()],
+  ])
+
+  now.mockReturnValue(4000)
+  await act(async () => { await bridge.present({ ...first, id: 'media-pick-2' }) })
+  now.mockReturnValue(5000)
+  await act(async () => { await bridge.controlPlayback((await bridge.getStage()).revision, { kind: 'volume', volume: 0.5 }) })
+  expect(shown()).toEqual([
+    ['Welcome', new Date(4000).toISOString()],
+    ['Announcement', new Date(3000).toISOString()],
+  ])
+  now.mockReturnValue(6000)
+  await act(async () => { await bridge.present(verse) })
+  now.mockReturnValue(7000)
+  await act(async () => { await bridge.present(slide('Announcement')) })
+  now.mockReturnValue(8000)
+  await act(async () => { await bridge.present({ ...verse, id: 'second-scripture-lookup' }) })
+  expect(shown()).toEqual([
+    ['John 1:1', new Date(8000).toISOString()],
+    ['Announcement', new Date(7000).toISOString()],
+    ['Welcome', new Date(4000).toISOString()],
+  ])
+
+  const search = panel.querySelector<HTMLInputElement>('input[aria-label="Search Kiosk history"]')!
+  expect(document.activeElement).toBe(search)
+  async function filter(value: string) {
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(search, value)
+      search.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+  }
+  await filter('missing')
+  expect(panel.querySelector('[role="status"]')?.textContent).toBe('No matches found.')
+  for (const [query, title, time] of [
+    ['image', 'Welcome', 9000],
+    [' announcement ', 'Announcement', 10000],
+    ['BEGINNING was the Word', 'John 1:1', 11000],
+  ] as const) {
+    now.mockReturnValue(time)
+    await filter(query)
+    expect(shown().map(([title]) => title)).toEqual([title])
+    const row = panel.querySelector<HTMLButtonElement>('[data-result-button]')!
+    const revision = (await bridge.getStage()).revision
+    await act(async () => row.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 })))
+    expect((await bridge.getStage()).revision).toBe(revision)
+    await act(async () => {
+      row.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 2 }))
+      row.dispatchEvent(new MouseEvent('dblclick', { bubbles: true, detail: 2 }))
+    })
+    expect((await bridge.getStage()).cue?.title).toBe(title)
+    expect((await bridge.getStage()).revision).toBe(revision + 1)
+    expect(shown()).toEqual([[title, new Date(time).toISOString()]])
+  }
+  await act(async () => { await bridge.present(null) })
+})
+
+it.each(['audio', 'video'] as const)('starts %s playback again from the beginning from Kiosk history', async kind => {
+  vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue()
+  vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => {})
+  const cue = { id: kind, title: `Recorded ${kind}`, kind, url: `/${kind}.media` }
+  await render(<><Studio /><Kiosk /></>)
+  await act(async () => { await bridge.present(cue) })
+  await act(async () => {
+    const { revision } = await bridge.getStage()
+    await bridge.controlPlayback(revision, { kind: 'stop' })
+    container.querySelector<HTMLButtonElement>('#workspace-tab-history')!.click()
+  })
+  expect((await bridge.getStage()).playing).toBe(false)
+  const replay = container.querySelector<HTMLButtonElement>(`#workspace-panel-history [aria-label="Send ${cue.title} to Kiosk"]`)!
+  await act(async () => replay.click())
+  expect(await bridge.getStage()).toMatchObject({ cue, playing: true, position: 0 })
+  await act(async () => { await bridge.present(null) })
+})
+
 it.each(['resolves', 'rejects'])('keeps the live stage in both windows when a late snapshot %s', async outcome => {
   const snapshot = deferred<Stage>()
   const load = vi.spyOn(bridge, 'getStage').mockReturnValue(snapshot.promise)

@@ -27,6 +27,7 @@ import { CueList, ItemIcon } from './CueList'
 import { CuePickerDialog } from './CuePickerDialog'
 import { Dialog, NameEditor, TextEditor } from './Editors'
 import { KioskBackgroundEditor } from './KioskBackgroundEditor'
+import { KioskHistory } from './KioskHistory'
 import { ScriptureEditor, type ScriptureLookup } from './ScriptureEditor'
 import { MediaBrowser, type MediaFilter } from './MediaBrowser'
 import { TextSlideImport } from './TextSlideImport'
@@ -36,13 +37,13 @@ import { SettingsDialog } from './Settings'
 import { useCueDrag, type CueListPlacement, type CueListPosition, type PreviewDropTarget } from './useCueDrag'
 import type { ViewMode } from './ViewModeSwitch'
 import { defineTabs, TabList } from './TabList'
-import { cueTabOptions, toolTabOptions, workspaceTabOptions, type ToolTab, type WorkspaceTab } from './workspaceTabs'
+import { cueTabOptions, toolTabOptions, workspaceTabOptions, type SourceTab, type ToolTab, type WorkspaceTab } from './workspaceTabs'
 import { WorkspaceDivider } from './WorkspaceDivider'
 
 type Editor =
   | { kind: 'settings' }
   | { kind: 'kiosk-background' }
-  | { kind: 'pick-cue'; parent: string; tab: ToolTab }
+  | { kind: 'pick-cue'; parent: string; tab: SourceTab }
   | { kind: 'one-off'; parent: string }
   | { kind: 'playlist'; parent: string }
   | { kind: 'save-playlist' }
@@ -61,6 +62,9 @@ type TextPanel =
   | { kind: 'rename-library'; folder: string }
   | { kind: 'saved-slide'; folder: string; existing?: TextSlide }
   | { kind: 'cue'; existing: TextSlide }
+
+type SendSource = 'playlist' | 'playlist-drop' | 'direct'
+type AutomaticAdvance = { revision: number; signal: AbortSignal }
 
 const autoPlayDelayMs = 2000
 const stillCueDurationMs = 5000
@@ -255,7 +259,7 @@ function StudioWorkspace({ saved, workspaces, onWorkspacesChanged }: {
   const scriptureLookup = useRef<ScriptureLookup>(null)
   const [versePreview, setVersePreview] = useState<AudienceScriptureCue>()
   const [slideSelection, setSlideSelection] = useState<LibrarySlideSelection>()
-  const [destinations, setDestinations] = useState<Partial<Record<ToolTab, string>>>({})
+  const [destinations, setDestinations] = useState<Partial<Record<SourceTab, string>>>({})
   const [scriptureEdit, setScriptureEdit] = useState<ScriptureCue>()
   const [bibleSettingsRevision, setBibleSettingsRevision] = useState(0)
   const [textPanel, setTextPanel] = useState<TextPanel>({ kind: 'library' })
@@ -301,7 +305,7 @@ function StudioWorkspace({ saved, workspaces, onWorkspacesChanged }: {
   const scriptureTarget = toolDestination('scripture')
   const textTarget = toolDestination('text')
 
-  function toolDestination(tool: ToolTab) {
+  function toolDestination(tool: SourceTab) {
     const parent = destinations[tool]
     return parent && parent !== active.id ? playlistPath(active, parent)?.at(-1) ?? active : active
   }
@@ -503,21 +507,25 @@ function StudioWorkspace({ saved, workspaces, onWorkspacesChanged }: {
     }
   }
 
-  async function send(item: Cue, source: 'playlist' | 'playlist-drop' | 'library', textCues: TextCue[] = [],
-    automatic?: { revision: number; signal: AbortSignal }) {
+  function send(item: Cue, source: SendSource, textCues?: TextCue[], automatic?: AutomaticAdvance) {
+    return transmit(() => resolveCue(item.kind === 'text' ? { ...item, theme: textTheme } : item), source, textCues, automatic)
+  }
+
+  async function transmit(loadCue: () => AudienceCue | Promise<AudienceCue>, source: SendSource, textCues: TextCue[] = [],
+    automatic?: AutomaticAdvance) {
     if (transmittingRef.current) return false
     transmittingRef.current = true
     setTransmitting(true)
     try {
-      const cue = await resolveCue(item.kind === 'text' ? { ...item, theme: textTheme } : item)
+      const cue = await loadCue()
       if (automatic?.signal.aborted) return false
       const shown = await present(cue, automatic?.revision)
-      if (automatic && (shown.revision !== automatic.revision + 1 || shown.cue?.id !== item.id)) return false
-      setListPlayback(source === 'library' ? undefined : { playlistId: active.id, revision: shown.revision })
+      if (automatic && (shown.revision !== automatic.revision + 1 || shown.cue?.id !== cue.id)) return false
+      setListPlayback(source === 'direct' ? undefined : { playlistId: active.id, revision: shown.revision })
       setLiveTextCues(textCues)
       if (source === 'playlist') {
-        const currentIndex = sequence.findIndex(candidate => candidate.id === item.id)
-        setCueId(current => automatic || current === item.id ? sequence[currentIndex + 1]?.id ?? null : current)
+        const currentIndex = sequence.findIndex(candidate => candidate.id === cue.id)
+        setCueId(current => automatic || current === cue.id ? sequence[currentIndex + 1]?.id ?? null : current)
       }
       if (!kiosk) tell('Cue staged. Launch Kiosk to present it.')
       return true
@@ -564,8 +572,8 @@ function StudioWorkspace({ saved, workspaces, onWorkspacesChanged }: {
   }
 
   function sendLibrarySlide({ item, index }: LibrarySlideSelection) {
-    const cues = textSlideCues(copyLibraryTextSlide(item))
-    if (cues[index]) void send(cues[index], 'library', cues)
+    const cues = textSlideCues(item.slide)
+    if (cues[index]) void send(cues[index], 'direct', cues)
   }
 
   function showAdjacentTextSlide(direction: -1 | 1) {
@@ -584,7 +592,7 @@ function StudioWorkspace({ saved, workspaces, onWorkspacesChanged }: {
       sendLibrarySlide(slideSelection)
       return
     }
-    void send(upcoming, browserPreview ? 'library' : 'playlist')
+    void send(upcoming, browserPreview ? 'direct' : 'playlist')
   }
 
   function takeCue(id: string) {
@@ -646,7 +654,7 @@ function StudioWorkspace({ saved, workspaces, onWorkspacesChanged }: {
   useEffect(() => {
     function switchTab(event: KeyboardEvent, id: WorkspaceTab) {
       if (editor?.kind === 'pick-cue') {
-        if (id === 'cues') return
+        if (id === 'cues' || id === 'history') return
         if (!event.repeat) setEditor({ ...editor, tab: id })
       } else {
         if (panelOpen || editor || document.querySelector('dialog[open]')) return
@@ -660,7 +668,7 @@ function StudioWorkspace({ saved, workspaces, onWorkspacesChanged }: {
     function numberShortcut(event: KeyboardEvent) {
       if (!event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || event.isComposing || event.defaultPrevented) return
       const digit = event.code ? /^Digit([1-4])$/.exec(event.code)?.[1] : event.key
-      const tab = workspaceTabOptions.find(option => option.digit === digit)
+      const tab = workspaceTabOptions.find(option => 'digit' in option && option.digit === digit)
       if (!tab) return
       switchTab(event, tab.id)
       if (event.defaultPrevented) event.stopPropagation()
@@ -1156,7 +1164,7 @@ function StudioWorkspace({ saved, workspaces, onWorkspacesChanged }: {
                   view={mediaView} onViewChange={setMediaView} onAddFolder={addSource} busy={transmitting}
                   onRemoveFolder={source => setEditor({ kind: 'remove-source', source })}
                   onAdd={file => addWorkspaceItem(active.id, mediaCue(file))}
-                  onPreview={setMediaSelection} onLive={file => void send(mediaCue(file), 'library')}
+                  onPreview={setMediaSelection} onLive={file => void send(mediaCue(file), 'direct')}
                   onCuePointerDown={drag.start} />
               </section>
 
@@ -1177,7 +1185,7 @@ function StudioWorkspace({ saved, workspaces, onWorkspacesChanged }: {
                   <ScriptureEditor ref={scriptureLookup} active={visibleTool === 'scripture' && !scriptureEdit} settingsRevision={bibleSettingsRevision} busy={transmitting}
                     view={scriptureView} onViewChange={setScriptureView}
                     onAdd={cue => addWorkspaceItem(active.id, cue)}
-                    onPreview={setVersePreview} onLive={cue => send(cue, 'library')}
+                    onPreview={setVersePreview} onLive={cue => send(cue, 'direct')}
                     onCuePointerDown={drag.start} />
                 </div>
               </section>
@@ -1240,6 +1248,9 @@ function StudioWorkspace({ saved, workspaces, onWorkspacesChanged }: {
                     }} />
                   </>
                 )}
+              </section>
+              <section {...toolPanelProps('history')} className="tool-panel library-panel">
+                <KioskHistory active={visibleTool === 'history'} busy={transmitting} onReplay={cue => void transmit(() => cue, 'direct')} />
               </section>
             </div>
           </div>

@@ -1,12 +1,12 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
-import { ChevronRight, CircleAlert, Folder, FolderOpen, FolderPlus, Search, Trash2 } from 'lucide-react'
+import { ChevronRight, CircleAlert, Folder, FolderOpen, FolderPlus, Trash2 } from 'lucide-react'
 import { useLanguage } from '../shared/i18n'
 import { translateError, type Message } from '../shared/messages'
 import { desktop, listMedia, pickMedia } from '../shared/bridge'
 import type { MediaEntry, MediaFile, Source } from '../shared/model'
 import { ItemIcon } from './CueList'
 import { AddToPlaylistButton } from './Editors'
-import { ResultBrowser, useResultBrowser, type BrowserItem } from './ResultBrowser'
+import { ResultBrowser, ResultSearchBox, useResultBrowser, type BrowserItem } from './ResultBrowser'
 import { ViewModeSwitch, type ViewMode } from './ViewModeSwitch'
 import type { CueDragStart } from './useCueDrag'
 
@@ -249,16 +249,9 @@ export function MediaBrowser({ sources, filter, onFilterChange, view, onViewChan
   return (
     <div className="editor media-browser" onKeyDown={browser.onKeyDown}>
       <div className="media-toolbar">
-        <label className="search-box">
-          <Search size={17} aria-hidden="true" />
-          <input type="search" ref={input => {
-            searchInput.current = input
-            if (input) input.autofocus = true
-          }} aria-label={t('Search media')} value={query}
-            placeholder={t(atRoot ? 'Search all libraries' : source ? 'Search this folder' : 'Search files and folders')}
-            onKeyDown={browser.onSearchKeyDown} onBlur={browser.cancelPendingFocus}
-            onChange={event => { browser.cancelPendingFocus(); setQuery(event.target.value) }} />
-        </label>
+        <ResultSearchBox browser={browser} inputRef={searchInput} label={t('Search media')} value={query}
+          placeholder={t(atRoot ? 'Search all libraries' : source ? 'Search this folder' : 'Search files and folders')}
+          onChange={setQuery} />
         {onAddFolder && <div className="media-tools">
           <button type="button" className="icon-button" aria-label={t('Open file')} title={t('Open file')}
             disabled={picking} onClick={() => void pick('file')}>

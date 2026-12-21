@@ -9,7 +9,18 @@ use tauri::{
 
 type CommandResult<T> = Result<T, String>;
 
-pub struct Presentation(Mutex<Stage>);
+pub struct Presentation {
+    stage: Mutex<Stage>,
+    history: Mutex<Vec<KioskHistoryEntry>>,
+}
+
+#[derive(Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct KioskHistoryEntry {
+    id: String,
+    cue: Cue,
+    shown_at: u64,
+}
 
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Cue {
@@ -139,10 +150,13 @@ fn message(error: impl std::fmt::Display) -> String {
 
 impl Presentation {
     pub fn new(fade: bool) -> Self {
-        Self(Mutex::new(Stage {
-            fade,
-            ..Stage::default()
-        }))
+        Self {
+            stage: Mutex::new(Stage {
+                fade,
+                ..Stage::default()
+            }),
+            history: Mutex::new(Vec::new()),
+        }
     }
 
     pub fn reset(&self, app: &AppHandle, fade: bool) -> CommandResult<()> {
@@ -159,9 +173,15 @@ impl Presentation {
     }
 
     fn stage(&self) -> CommandResult<MutexGuard<'_, Stage>> {
-        self.0
+        self.stage
             .lock()
             .map_err(|_| "The presentation session is unavailable.".into())
+    }
+
+    fn history(&self) -> CommandResult<MutexGuard<'_, Vec<KioskHistoryEntry>>> {
+        self.history
+            .lock()
+            .map_err(|_| "Kiosk history is unavailable.".into())
     }
 
     fn update(
@@ -436,6 +456,38 @@ pub fn window_event(window: &Window, event: &WindowEvent) {
 #[tauri::command]
 pub fn get_stage(presentation: State<'_, Presentation>) -> CommandResult<Stage> {
     Ok(presentation.stage()?.clone())
+}
+
+#[tauri::command]
+pub fn get_kiosk_history(
+    window: WebviewWindow,
+    presentation: State<'_, Presentation>,
+) -> CommandResult<Vec<KioskHistoryEntry>> {
+    studio_only(&window)?;
+    Ok(presentation.history()?.clone())
+}
+
+#[tauri::command]
+pub fn record_kiosk_cue(
+    window: WebviewWindow,
+    app: AppHandle,
+    presentation: State<'_, Presentation>,
+    entry: KioskHistoryEntry,
+) -> CommandResult<()> {
+    if window.label() != "kiosk" {
+        return Ok(());
+    }
+    let mut history = presentation.history()?;
+    if let Some(index) = history.iter().position(|item| item.id == entry.id) {
+        if history[index].shown_at > entry.shown_at {
+            return Ok(());
+        }
+        history.remove(index);
+    }
+    let index = history.partition_point(|item| item.shown_at > entry.shown_at);
+    history.insert(index, entry);
+    app.emit_to("studio", "kiosk-history-updated", &*history)
+        .map_err(message)
 }
 
 #[tauri::command]
