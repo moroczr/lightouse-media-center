@@ -158,6 +158,7 @@ fn main() {
             library::workspaces::rename_workspace,
             library::workspaces::select_workspace,
             library::workspaces::delete_workspace,
+            library::workspaces::workspace_delete_media_bytes,
             library::load_project,
             library::save_project,
             library::load_kiosk_background,

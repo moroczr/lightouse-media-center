@@ -600,6 +600,8 @@ pub(super) fn restore(
     )
     .map_err(message)?;
     changes.install()?;
+    let media_root = media_directory(library, id);
+    workspaces::track_imported_media(&tx, id, changes.installed_paths().filter(|path| path.starts_with(&media_root)))?;
     tx.commit().map_err(message)?;
     changes.finish();
     Ok(())

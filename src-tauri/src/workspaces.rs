@@ -5,6 +5,12 @@ pub(super) const EMPTY_PROJECT: &str = r#"{"version":1,"displayId":null,"sources
 
 pub(super) fn initialize(db: &mut Connection) -> rusqlite::Result<()> {
     db.pragma_update(None, "foreign_keys", true)?;
+    db.execute_batch(
+        "CREATE TABLE IF NOT EXISTS workspace_import_media (
+            path TEXT PRIMARY KEY, workspace_id INTEGER NOT NULL, bytes INTEGER NOT NULL,
+            modified TEXT NOT NULL
+        );",
+    )?;
     let migrated: bool = db.query_row(
         "SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE name = 'workspace_selection')",
         [],
@@ -273,6 +279,106 @@ pub fn select_workspace(
     refresh(&app, &library, &presentation)
 }
 
+fn modified_marker(metadata: &fs::Metadata) -> Option<String> {
+    metadata.modified().ok()?.duration_since(std::time::UNIX_EPOCH).ok()
+        .map(|time| time.as_nanos().to_string())
+}
+
+pub(super) fn track_imported_media<'a>(
+    db: &Connection,
+    id: i64,
+    files: impl Iterator<Item = &'a Path>,
+) -> CommandResult<()> {
+    for path in files {
+        let metadata = path.metadata().map_err(message)?;
+        if let Some(modified) = modified_marker(&metadata) {
+            db.execute(
+                "INSERT INTO workspace_import_media VALUES (?1, ?2, ?3, ?4)",
+                params![path_string(path)?, id, metadata.len(), modified],
+            ).map_err(message)?;
+        }
+    }
+    Ok(())
+}
+
+fn reclaimable_media(library: &Library, db: &Connection, deleting: i64) -> CommandResult<Vec<(PathBuf, u64)>> {
+    let mut referenced = Picks::default();
+    let mut projects = db.prepare("SELECT project FROM workspace WHERE id <> ?1").map_err(message)?;
+    let rows = projects.query_map([deleting], |row| row.get::<_, String>(0)).map_err(message)?;
+    for row in rows {
+        let project = serde_json::from_str(&row.map_err(message)?).map_err(message)?;
+        let paths = Library::project_paths(&project)?;
+        referenced.files.extend(paths.files.into_iter().map(|path| dunce::canonicalize(&path).unwrap_or(path)));
+        referenced.folders.extend(paths.folders.into_iter().map(|path| dunce::canonicalize(&path).unwrap_or(path)));
+    }
+    {
+        let picks = library.picks()?;
+        referenced.files.extend(picks.files.iter().cloned());
+        referenced.folders.extend(picks.folders.iter().cloned());
+    }
+
+    let mut owned = db.prepare(
+        "SELECT path, bytes, modified FROM workspace_import_media
+         WHERE workspace_id = ?1 OR workspace_id NOT IN (SELECT id FROM workspace)",
+    ).map_err(message)?;
+    let rows = owned.query_map([deleting], |row| {
+        Ok((PathBuf::from(row.get::<_, String>(0)?), row.get::<_, u64>(1)?, row.get::<_, String>(2)?))
+    }).map_err(message)?;
+    let root = library.directory.join("workspaces");
+    let canonical_root = dunce::canonicalize(&library.directory).ok().map(|directory| directory.join("workspaces"));
+    let mut files = Vec::new();
+    for row in rows {
+        let (path, size, modified) = row.map_err(message)?;
+        let (Ok(relative), Ok(canonical), Ok(metadata), Some(canonical_root)) = (
+            path.strip_prefix(&root), dunce::canonicalize(&path),
+            path.symlink_metadata(), &canonical_root,
+        ) else { continue };
+        if canonical != canonical_root.join(relative)
+            || !metadata.is_file()
+            || metadata.len() != size
+            || modified_marker(&metadata).as_deref() != Some(&modified)
+            || referenced.files.contains(&canonical)
+            || referenced.folders.iter().any(|folder| canonical.starts_with(folder))
+        {
+            continue;
+        }
+        files.push((path, size));
+    }
+    Ok(files)
+}
+
+#[tauri::command]
+pub fn workspace_delete_media_bytes(
+    window: WebviewWindow,
+    library: State<'_, Library>,
+    id: i64,
+) -> CommandResult<u64> {
+    studio_only(&window)?;
+    Ok(reclaimable_media(&library, &*library.db()?, id)?.iter().map(|(_, size)| size).sum())
+}
+
+fn remove_import_media(library: &Library) -> CommandResult<()> {
+    let db = library.db()?;
+    // Only orphaned entries are eligible once the workspace deletion has committed.
+    let files = reclaimable_media(library, &db, -1)?;
+    let mut failure = None;
+    for (path, _) in files {
+        if let Err(error) = fs::remove_file(&path) {
+            failure = Some(format!("Could not remove imported media: {}: {error}", path.display()));
+            continue;
+        }
+        db.execute("DELETE FROM workspace_import_media WHERE path = ?1", [path_string(&path)?])
+            .map_err(message)?;
+        let root = library.directory.join("workspaces");
+        let mut parent = path.parent();
+        while let Some(folder) = parent.filter(|folder| *folder != root) {
+            if fs::remove_dir(folder).is_err() { break }
+            parent = folder.parent();
+        }
+    }
+    failure.map_or(Ok(()), Err)
+}
+
 #[tauri::command]
 pub fn delete_workspace(
     window: WebviewWindow,
@@ -280,6 +386,7 @@ pub fn delete_workspace(
     library: State<'_, Library>,
     presentation: State<'_, Presentation>,
     id: i64,
+    remove_media: bool,
 ) -> CommandResult<()> {
     studio_only(&window)?;
     let was_current = {
@@ -298,11 +405,18 @@ pub fn delete_workspace(
                 select(&tx, next)?;
             }
         }
+        if !remove_media {
+            tx.execute("DELETE FROM workspace_import_media WHERE workspace_id = ?1", [id])
+                .map_err(message)?;
+        }
         tx.commit().map_err(message)?;
         was_current
     };
     if was_current {
         refresh(&app, &library, &presentation)?;
+    }
+    if remove_media {
+        remove_import_media(&library)?;
     }
     Ok(())
 }
@@ -363,4 +477,35 @@ mod tests {
             0
         );
     }
+}
+
+#[cfg(test)]
+#[test]
+fn reclaims_only_unchanged_owned_media_after_the_last_workspace_reference_is_gone() {
+    let dir = tempfile::tempdir().unwrap();
+    let library = Library::open(dir.path(), dir.path().join("bibles")).unwrap();
+    let folder = dir.path().join("workspaces/1/media");
+    fs::create_dir_all(&folder).unwrap();
+    let imported = folder.join("imported.mp4");
+    let edited = folder.join("edited.mp4");
+    let added = folder.join("user-added.mp4");
+    for path in [&imported, &edited, &added] {
+        fs::write(path, "video").unwrap();
+    }
+    {
+        let db = library.db().unwrap();
+        let other = create(&db, "Other").unwrap();
+        let mut project: Value = serde_json::from_str(EMPTY_PROJECT).unwrap();
+        project["sources"] = serde_json::json!([{"id":"shared","name":"Shared","path":folder}]);
+        db.execute("UPDATE workspace SET project=?1 WHERE id=?2", params![project.to_string(), other]).unwrap();
+        track_imported_media(&db, 1, [&imported, &edited].into_iter().map(PathBuf::as_path)).unwrap();
+        db.execute("DELETE FROM workspace WHERE id = 1", []).unwrap();
+    }
+    fs::write(&edited, "edited video").unwrap();
+    remove_import_media(&library).unwrap();
+    assert!(imported.exists());
+    library.db().unwrap().execute("DELETE FROM workspace", []).unwrap();
+    remove_import_media(&library).unwrap();
+    assert!(!imported.exists());
+    assert!(edited.exists() && added.exists());
 }

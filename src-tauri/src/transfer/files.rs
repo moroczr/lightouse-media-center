@@ -88,6 +88,10 @@ impl Changes {
         }
         Ok(())
     }
+    pub fn installed_paths(&self) -> impl Iterator<Item = &Path> {
+        self.installed.iter().map(|(path, _)| path.as_path())
+    }
+
     pub fn finish(mut self) {
         self.installed.clear();
         self.created.clear();

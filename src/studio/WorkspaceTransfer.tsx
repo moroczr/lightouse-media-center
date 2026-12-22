@@ -34,6 +34,18 @@ export function WorkspaceTransfer({ list, snapshot, onChanged, beforeSwitch }: {
   const [action, setAction] = useState<Action>()
   const [name, setName] = useState('')
   const [packMedia, setPackMedia] = useState(false)
+  const [removeMedia, setRemoveMedia] = useState(true)
+  const [mediaBytes, setMediaBytes] = useState<number>()
+  const deletingId = action?.kind === 'delete' ? action.workspace.id : undefined
+  useEffect(() => {
+    setMediaBytes(undefined)
+    if (deletingId === undefined) return
+    let current = true
+    void invoke<number>('workspace_delete_media_bytes', { id: deletingId }).then(bytes => {
+      if (current) setMediaBytes(bytes)
+    }).catch(() => {})
+    return () => { current = false }
+  }, [deletingId])
   const [error, setError] = useState('')
   const [status, setStatus] = useState('')
   const selected = list.workspaces.find(workspace => workspace.id === selectedId)
@@ -58,6 +70,7 @@ export function WorkspaceTransfer({ list, snapshot, onChanged, beforeSwitch }: {
     setStatus('')
     setName(initialName)
     setPackMedia(false)
+    setRemoveMedia(true)
     setAction(next)
   }
 
@@ -75,7 +88,7 @@ export function WorkspaceTransfer({ list, snapshot, onChanged, beforeSwitch }: {
           break
         case 'delete':
           if (action.workspace.id === list.currentId && !await beforeSwitch()) return
-          await invoke('delete_workspace', { id: action.workspace.id })
+          await invoke('delete_workspace', { id: action.workspace.id, removeMedia })
           break
         case 'export':
           if (!await invoke<boolean>('workspace_export', {
@@ -143,7 +156,16 @@ export function WorkspaceTransfer({ list, snapshot, onChanged, beforeSwitch }: {
           {needsName && <label>{t('Workspace name')}
             <input required autoFocus maxLength={120} value={name} onChange={event => setName(event.target.value)} />
           </label>}
-          {action.kind === 'delete' && <p>{t('Delete “{name}” and its settings?', { name: action.workspace.name })}</p>}
+          {action.kind === 'delete' && <>
+            <p>{t('Delete “{name}” and its settings?', { name: action.workspace.name })}</p>
+            <label className="transfer-check">
+              <input type="checkbox" checked={removeMedia} onChange={event => setRemoveMedia(event.target.checked)} />
+              {t('Remove unused media files created by workspace imports')}
+            </label>
+            {!!mediaBytes && <p>{t('Storage to recover: {size}', {
+              size: new Intl.NumberFormat(undefined, { style: 'unit', unit: 'megabyte', maximumFractionDigits: 2 }).format(mediaBytes / 1_000_000),
+            })}</p>}
+          </>}
           {action.kind === 'export' && <>
             <p>{name}</p>
             <label className="transfer-check">

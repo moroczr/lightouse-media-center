@@ -256,9 +256,10 @@ impl Library {
     }
 
     fn saved_paths(&self) -> CommandResult<Picks> {
-        let Some(project) = self.project()? else {
-            return Ok(Picks::default());
-        };
+        self.project()?.as_ref().map(Self::project_paths).transpose().map(Option::unwrap_or_default)
+    }
+
+    fn project_paths(project: &Value) -> CommandResult<Picks> {
         let mut paths = Picks::default();
         if let Some(sources) = project["sources"].as_array() {
             paths.folders.extend(

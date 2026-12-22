@@ -397,6 +397,8 @@ const hungarian = {
   'New library': 'Új könyvtár',
   'Kiosk connected': 'Vetítő csatlakoztatva',
   'Syncing Kiosk…': 'Vetítő szinkronizálása…',
+  'Remove unused media files created by workspace imports': 'A munkaterület-importálás során létrehozott, nem használt médiafájlok eltávolítása',
+  'Storage to recover: {size}': 'Felszabadítható tárhely: {size}',
   'Some changes could not be saved.': 'Néhány változtatást nem sikerült menteni.',
   'Keep editing': 'Szerkesztés folytatása',
   'Save your playlist before leaving?': 'Menti a lejátszási listát kilépés előtt?',

@@ -462,6 +462,9 @@ fn restore_into(
     )
     .map_err(message)?;
     changes.install()?;
+    if name.is_some() {
+        workspaces::track_imported_media(&tx, id, changes.installed_paths().filter(|path| path.starts_with(dest)))?;
+    }
     tx.commit().map_err(message)?;
     changes.finish();
     Ok(project)
