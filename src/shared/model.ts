@@ -272,10 +272,18 @@ export function normalizeProject({ activeId: _legacySelection, ...project }: Sav
     const name = normalizeTextSlideFolder(path)
     if (name) registerLibrary(name)
   }
-  const textLibrary = (project.textLibrary ?? []).map(({ folder, slide }) => ({
-    folder: registerLibrary(normalizeTextSlideFolder(folder) || 'Unfiled'),
-    slide: normalizeTextSlide(slide),
-  }))
+  const textLibrary = (project.textLibrary ?? []).map(item => {
+    const { folder, slide } = item ?? {}
+    if (typeof folder !== 'string' || slide?.kind !== 'text' || !Array.isArray(slide.entries)
+      || typeof slide.id !== 'string' || typeof slide.title !== 'string'
+      || slide.entries.some(entry => typeof entry?.id !== 'string' || typeof entry.text !== 'string')) {
+      throw new Error('Invalid workspace slide library.')
+    }
+    return {
+      folder: registerLibrary(normalizeTextSlideFolder(folder) || 'Unfiled'),
+      slide: normalizeTextSlide(slide),
+    }
+  })
   return {
     ...project,
     textLibrary,

@@ -316,3 +316,26 @@ fn complete_archives_isolate_workspaces_restore_media_and_only_install_enabled_b
     );
     assert_eq!(project["playlists"][0]["children"][1]["path"], json!(loose));
 }
+
+#[test]
+fn complete_archive_preview_rejects_non_text_library_items() {
+    use std::io::Write;
+    use zip::write::SimpleFileOptions;
+
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("invalid.lhworkspace");
+    let mut project = empty();
+    project["slideLibraries"] = json!(["Songs"]);
+    project["textLibrary"] = json!([{
+        "folder": "Songs", "slide": {"kind":"playlist","id":"p","title":"Playlist","children":[]}
+    }]);
+    let index = json!({
+        "format": FORMAT, "version": 2, "name": "Invalid", "packedMedia": false, "project": project,
+        "media": [], "fade": false, "slideBackgrounds": {}, "slideDefaults": {}, "bibles": []
+    });
+    let mut zip = zip::ZipWriter::new(fs::File::create(&path).unwrap());
+    zip.start_file(INDEX, SimpleFileOptions::default()).unwrap();
+    zip.write_all(index.to_string().as_bytes()).unwrap();
+    zip.finish().unwrap();
+    assert!(matches!(portable::open(&path), Err(error) if error == "Invalid workspace slide library."));
+}

@@ -369,10 +369,26 @@ impl Portable {
         {
             return Err("Invalid workspace playlists.".into());
         }
-        let _: Vec<Slide> =
+        let slides: Vec<Slide> =
             serde_json::from_value(self.project["textLibrary"].clone()).map_err(message)?;
-        let _: Vec<String> =
+        let libraries: HashSet<String> =
             serde_json::from_value(self.project["slideLibraries"].clone()).map_err(message)?;
+        let mut slide_ids = HashSet::new();
+        for slide in &slides {
+            let Body::Text { entries, .. } = &slide.slide.body else {
+                return Err("Invalid workspace slide library.".into());
+            };
+            let mut entry_ids = HashSet::new();
+            if !libraries.contains(&slide.folder)
+                || slide.folder.split('/').any(|part| part.trim().is_empty())
+                || slide.slide.id.is_empty()
+                || !slide_ids.insert(&slide.slide.id)
+                || entries.is_empty()
+                || entries.iter().any(|entry| entry.id.is_empty() || !entry_ids.insert(&entry.id))
+            {
+                return Err("Invalid workspace slide library.".into());
+            }
+        }
         let mut roots = HashSet::new();
         for source in self.project["sources"].as_array().unwrap() {
             let path = source["path"].as_str().ok_or("Invalid media source.")?;

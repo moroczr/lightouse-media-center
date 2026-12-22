@@ -469,6 +469,7 @@ const hungarian = {
   'Choose a supported audio file.': 'Válassz támogatott hangfájlt.',
   'This file does not contain any editions in the Lighthouse Media Center Bible schema.': 'A fájl nem tartalmaz Lighthouse Media Center formátumú bibliafordítást.',
   'This control is available in Studio.': 'Ez a vezérlő a Stúdióban érhető el.',
+  'Invalid workspace slide library.': 'Érvénytelen munkaterületi diakönyvtár.',
   'Invalid workspace format.': 'Érvénytelen munkaterület-formátum.',
   'This file name cannot be represented as text.': 'Ez a fájlnév nem jeleníthető meg szövegként.',
   'Choose an image file.': 'Válassz egy képfájlt.',
