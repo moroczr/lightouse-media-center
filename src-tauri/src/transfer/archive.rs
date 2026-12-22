@@ -3,7 +3,7 @@ use sha2::{Digest, Sha256};
 use std::collections::{HashMap, HashSet};
 use std::fs::File;
 use std::io::{self, Read, Write};
-use tempfile::NamedTempFile;
+use tempfile::{NamedTempFile, TempPath};
 use zip::ZipArchive;
 #[cfg(test)]
 use zip::{write::SimpleFileOptions, CompressionMethod, ZipWriter};
@@ -102,10 +102,10 @@ pub(super) fn extract(zip: &mut Archive, key: &str, file: &mut impl Write) -> Re
     io::copy(&mut entry, file).map_err(message)?;
     file.flush().map_err(message)
 }
-pub(super) fn stage_entry(zip: &mut Archive, key: &str, directory: &Path) -> Result<NamedTempFile> {
+pub(super) fn stage_entry(zip: &mut Archive, key: &str, directory: &Path) -> Result<TempPath> {
     let mut staged = NamedTempFile::new_in(directory).map_err(message)?;
     extract(zip, key, &mut staged)?;
-    Ok(staged)
+    Ok(staged.into_temp_path())
 }
 
 pub(super) fn installed_edition_id<'a>(installed: &'a [bible_settings::BibleDatabase], id: &'a str) -> &'a str {
@@ -117,7 +117,7 @@ pub(super) fn stage_missing_editions<'a>(
     library: &Library,
     zip: &mut Archive,
     ids: impl Iterator<Item = &'a str>,
-) -> Result<HashMap<String, NamedTempFile>> {
+) -> Result<HashMap<String, TempPath>> {
     let installed = bible_settings::catalog(library, &*library.db()?)?;
     let mut staged = HashMap::new();
     for id in ids {
@@ -126,8 +126,8 @@ pub(super) fn stage_missing_editions<'a>(
         }
         let incoming = stage_entry(zip, &format!("bibles/{id}.sqlite3"), &library.bible_directory)?;
         let output = NamedTempFile::new_in(&library.bible_directory).map_err(message)?;
-        copy_edition(incoming.path(), output.path(), id)?;
-        staged.insert(id.to_owned(), output);
+        copy_edition(&incoming, output.path(), id)?;
+        staged.insert(id.to_owned(), output.into_temp_path());
     }
     Ok(staged)
 }
@@ -289,7 +289,7 @@ fn restore_into(
             for file in &source.files {
                 let key = format!("media/{}/{file}", source.folder);
                 let staged = stage_entry(zip, &key, &library.directory)?;
-                let digest = media_digest(staged.path())?;
+                let digest = media_digest(&staged)?;
                 staged_media.insert(key, (staged, digest));
             }
         }

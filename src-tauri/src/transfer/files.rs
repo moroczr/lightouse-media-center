@@ -41,9 +41,9 @@ impl Changes {
         }
         Ok(dir)
     }
-    pub fn adopt(&mut self, path: &Path, file: NamedTempFile) -> Result<()> {
+    pub fn adopt(&mut self, path: &Path, file: TempPath) -> Result<()> {
         self.prepare_file(path)?;
-        self.pending.insert(path.to_owned(), file.into_temp_path());
+        self.pending.insert(path.to_owned(), file);
         Ok(())
     }
     pub fn file(&mut self, path: &Path) -> Result<&Path> {
