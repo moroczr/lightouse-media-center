@@ -92,6 +92,8 @@ fn close_studio(window: tauri::WebviewWindow, app: tauri::AppHandle) -> Result<(
     Ok(())
 }
 
+struct DataDirectoryLock(std::sync::Mutex<Option<std::fs::File>>);
+
 fn lock_data_directory(directory: &std::path::Path) -> std::io::Result<std::fs::File> {
     use std::{fs, io};
 
@@ -120,7 +122,8 @@ fn main() {
         .plugin(tauri_plugin_process::init())
         .setup(|app| {
             let directory = app.path().app_data_dir()?;
-            app.manage(lock_data_directory(&directory)?);
+            let lock = lock_data_directory(&directory)?;
+            app.manage(DataDirectoryLock(std::sync::Mutex::new(Some(lock))));
             update_menu::setup(app)?;
             #[cfg(windows)]
             prevent_browser_reload(
@@ -204,12 +207,19 @@ fn main() {
             return;
         }
     };
-    app.run(|app, event| {
-        if let tauri::RunEvent::ExitRequested { code: None, api, .. } = event {
-            if request_studio_close(app) {
-                api.prevent_exit();
+    app.run(|app, event| match event {
+        tauri::RunEvent::ExitRequested { code: None, api, .. } if request_studio_close(app) => {
+            api.prevent_exit();
+        }
+        tauri::RunEvent::Exit => {
+            // Tauri can launch the replacement process before this process fully exits.
+            if let Some(lock) = app.try_state::<DataDirectoryLock>() {
+                if let Ok(mut lock) = lock.0.lock() {
+                    lock.take();
+                }
             }
         }
+        _ => {}
     });
 }
 
