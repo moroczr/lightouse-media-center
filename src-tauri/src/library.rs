@@ -690,7 +690,7 @@ pub async fn list_media(
         return Err("Add this folder as a media source first.".into());
     }
     let mut entries = Vec::new();
-    let mut files = scan_media_tree(&folder, |directory| {
+    let mut files = scan_media_tree(&folder, false, |directory| {
         if let Ok(relative_path) = relative_path(directory, &folder) {
             entries.push(MediaEntry::Folder {
                 kind: "folder",
@@ -725,11 +725,16 @@ fn relative_path(path: &Path, root: &Path) -> CommandResult<String> {
 }
 
 fn scan_media_folder(folder: &Path) -> CommandResult<Vec<MediaFile>> {
-    scan_media_tree(folder, |_| {})
+    scan_media_tree(folder, false, |_| {})
+}
+
+fn scan_media_for_export(folder: &Path) -> CommandResult<Vec<MediaFile>> {
+    scan_media_tree(folder, true, |_| {})
 }
 
 fn scan_media_tree(
     folder: &Path,
+    strict: bool,
     mut on_directory: impl FnMut(&Path),
 ) -> CommandResult<Vec<MediaFile>> {
     let mut files = Vec::new();
@@ -737,12 +742,21 @@ fn scan_media_tree(
     while let Some(directory) = pending.pop() {
         let entries = match fs::read_dir(&directory) {
             Ok(entries) => entries,
-            Err(error) if directory == folder => return Err(message(error)),
+            Err(error) if strict || directory == folder => {
+                return Err(format!("Could not read media folder {}: {error}", directory.display()));
+            }
             Err(_) => continue,
         };
-        for entry in entries.flatten() {
-            let Ok(kind) = entry.file_type() else {
-                continue;
+        for entry in entries {
+            let entry = match entry {
+                Ok(entry) => entry,
+                Err(error) if strict => return Err(format!("Could not read an entry in {}: {error}", directory.display())),
+                Err(_) => continue,
+            };
+            let kind = match entry.file_type() {
+                Ok(kind) => kind,
+                Err(error) if strict => return Err(format!("Could not read media entry {}: {error}", entry.path().display())),
+                Err(_) => continue,
             };
             if kind.is_dir() {
                 let path = entry.path();
@@ -811,7 +825,7 @@ mod media_tests {
         fs::write(root.join("Services/Notes.txt"), b"notes").unwrap();
 
         let mut directories = Vec::new();
-        let files = scan_media_tree(root, |directory| {
+        let files = scan_media_tree(root, false, |directory| {
             directories.push(relative_path(directory, root).unwrap());
         })
         .unwrap();
@@ -839,4 +853,22 @@ mod media_tests {
         collect_media(&[group], &mut files);
         assert!(files.contains(Path::new("Welcome.PNG")));
     }
+}
+
+#[cfg(all(test, unix))]
+#[test]
+fn export_reports_an_unreadable_subfolder_and_browsing_keeps_readable_files() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    let child = dir.path().join("unreadable");
+    fs::create_dir(&child).unwrap();
+    fs::write(child.join("hidden.mp4"), "media").unwrap();
+    fs::write(dir.path().join("visible.mp4"), "media").unwrap();
+    fs::set_permissions(&child, fs::Permissions::from_mode(0)).unwrap();
+    let strict = scan_media_for_export(dir.path());
+    let browse = scan_media_folder(dir.path());
+    fs::set_permissions(&child, fs::Permissions::from_mode(0o700)).unwrap();
+    assert!(matches!(strict, Err(error) if error.contains("unreadable")));
+    assert_eq!(browse.unwrap().len(), 1);
+    assert_eq!(scan_media_for_export(dir.path()).unwrap().len(), 2);
 }

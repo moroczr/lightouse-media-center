@@ -152,7 +152,7 @@ fn pack_media(project: &mut Value) -> Result<BTreeMap<String, PathBuf>> {
         let alias = folder_alias(name, pack.used.entry("media".into()).or_default());
         let root = format!("media/{alias}");
         let path = Path::new(original);
-        let files = scan_media_folder(path).map_err(|error| format!("{name}: {error}"))?;
+        let files = scan_media_for_export(path).map_err(|error| format!("{name}: {error}"))?;
         for file in files {
             pack.file(
                 &root,
