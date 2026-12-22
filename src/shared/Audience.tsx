@@ -2,14 +2,12 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { ImageOff, Monitor, Video } from 'lucide-react'
 import { useLanguage } from './i18n'
 import { reportImageError, reportPlayback } from './bridge'
-import { useSlideThemes } from './SlideThemes'
+import { ThemeImage } from './SlideThemes'
 import { LiveVideoMirror, useLiveVideoSource } from './LiveVideoMirror'
 import { isBuiltInTheme, type AudienceCue, type Stage } from './model'
 
 function SlideText({ cue }: { cue: Extract<AudienceCue, { text: string }> }) {
-  const { settings } = useSlideThemes()
   const theme = isBuiltInTheme(cue.theme) ? cue.theme : 'image'
-  const background = theme === 'image' ? settings?.backgrounds.find(image => image.id === cue.theme) : undefined
   const slide = useRef<HTMLDivElement>(null)
   const content = useRef<HTMLDivElement>(null)
   const [heading, ...rest] = cue.text.split('\n')
@@ -49,7 +47,7 @@ function SlideText({ cue }: { cue: Extract<AudienceCue, { text: string }> }) {
 
   return (
     <div ref={slide} className={`slide slide--${theme} slide--${cue.kind} slide--${textSize}`}>
-      {background && <div className="slide-background" aria-hidden="true"><img src={background.url} alt="" /></div>}
+      {theme === 'image' && <div className="slide-background" aria-hidden="true"><ThemeImage theme={cue.theme} /></div>}
       <div ref={content} className="slide-content">
         {cue.text && <div className="slide-text">{welcomeLayout ? heading : cue.text}</div>}
         {welcomeLayout && <div className="slide-subtitle">{rest[0]}</div>}

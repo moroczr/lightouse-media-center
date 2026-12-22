@@ -8,8 +8,7 @@ use tauri::{AppHandle, Emitter, State, WebviewWindow};
 #[derive(Serialize)]
 struct SlideBackground {
     id: String,
-    #[serde(flatten)]
-    image: BackgroundImage,
+    name: String,
 }
 
 #[derive(Serialize)]
@@ -28,6 +27,7 @@ pub enum SlideKind {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SlideSettings {
+    workspace_id: Option<i64>,
     default_themes: SlideDefaults,
     backgrounds: Vec<SlideBackground>,
 }
@@ -79,28 +79,47 @@ pub fn load_slide_settings(
         )
         .map_err(message)?;
     let mut statement = db
-        .prepare("SELECT id, name, mime, data FROM slide_backgrounds WHERE workspace_id = (SELECT workspace_id FROM workspace_selection) ORDER BY id")
+        .prepare("SELECT id, name FROM slide_backgrounds WHERE workspace_id = (SELECT workspace_id FROM workspace_selection) ORDER BY id")
         .map_err(message)?;
     let backgrounds = statement
         .query_map([], |row| {
             let id: i64 = row.get(0)?;
-            let mime: String = row.get(2)?;
-            let data: Vec<u8> = row.get(3)?;
-            Ok(SlideBackground {
-                id: format!("image:{id}"),
-                image: BackgroundImage {
-                    name: row.get(1)?,
-                    url: image_url(&mime, &data),
-                },
-            })
+            Ok(SlideBackground { id: format!("image:{id}"), name: row.get(1)? })
         })
         .map_err(message)?
         .collect::<rusqlite::Result<Vec<_>>>()
         .map_err(message)?;
     Ok(SlideSettings {
+        workspace_id: super::workspaces::current_id(&db)?,
         default_themes,
         backgrounds,
     })
+}
+
+#[tauri::command]
+pub async fn load_slide_background(
+    window: WebviewWindow,
+    library: State<'_, Library>,
+    id: String,
+    workspace_id: i64,
+    thumbnail: bool,
+) -> CommandResult<String> {
+    if window.label() != "kiosk" {
+        studio_only(&window)?;
+    }
+    let id: i64 = id.strip_prefix("image:").and_then(|id| id.parse().ok())
+        .ok_or("The selected slide theme is unavailable.")?;
+    let (mime, data): (String, Vec<u8>) = {
+        let db = library.db()?;
+        db.query_row(
+            "SELECT COALESCE(t.mime, b.mime), COALESCE(t.data, b.data)
+             FROM slide_backgrounds b LEFT JOIN slide_background_thumbnails t ON t.id = b.id AND ?3
+             WHERE b.id = ?1 AND b.workspace_id = ?2 AND b.workspace_id = (SELECT workspace_id FROM workspace_selection)",
+            params![id, workspace_id, thumbnail],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        ).map_err(message)?
+    };
+    Ok(image_url(&mime, &data))
 }
 
 #[tauri::command]
@@ -147,17 +166,30 @@ pub fn add_slide_background(
     library: State<'_, Library>,
     app: AppHandle,
     background: BackgroundImage,
+    thumbnail: Option<String>,
 ) -> CommandResult<()> {
     studio_only(&window)?;
     let (mime, data) = decode_background(&background.url)?;
-    library
-        .db()?
-        .execute(
+    let thumbnail = thumbnail.as_deref().map(decode_background).transpose()?;
+    if thumbnail.as_ref().is_some_and(|(_, data)| data.len() > 256 * 1024) {
+        return Err("The background thumbnail is too large.".into());
+    }
+    let mut db = library.db()?;
+    let tx = db.transaction().map_err(message)?;
+    tx.execute(
             "INSERT INTO slide_backgrounds (name, mime, data, workspace_id)
              VALUES (?1, ?2, ?3, (SELECT workspace_id FROM workspace_selection))",
             params![background.name, mime, data],
         )
         .map_err(message)?;
+    if let Some((mime, data)) = thumbnail {
+        tx.execute(
+            "INSERT INTO slide_background_thumbnails VALUES (?1, ?2, ?3)",
+            params![tx.last_insert_rowid(), mime, data],
+        ).map_err(message)?;
+    }
+    tx.commit().map_err(message)?;
+    drop(db);
     let _ = app.emit_to("kiosk", "slide-settings-updated", ());
     Ok(())
 }

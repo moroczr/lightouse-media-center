@@ -50,7 +50,7 @@ export function SlideThemeSettings({ section, busy, onBusyChange }: {
               <li key={image.id}>
                 <button type="button" title={image.name} aria-pressed={previewTheme === image.id}
                   onClick={() => setPreviewTheme(current => current === image.id ? undefined : image.id)}>
-                  <ThemeSwatch theme={image.id} url={image.url} />
+                  <ThemeSwatch theme={image.id} />
                   <span>{image.name}</span>
                 </button>
               </li>

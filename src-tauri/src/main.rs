@@ -165,6 +165,7 @@ fn main() {
             library::pick_kiosk_background,
             library::save_kiosk_background,
             library::slide_settings::load_slide_settings,
+            library::slide_settings::load_slide_background,
             library::slide_settings::save_default_slide_theme,
             library::slide_settings::add_slide_background,
             library::bible_settings::load_bible_settings,

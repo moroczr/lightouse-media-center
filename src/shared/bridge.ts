@@ -180,6 +180,7 @@ async function validateBackground(url: string) {
   image.src = url
   try { await image.decode() }
   catch { throw new Error('The selected image could not be opened.') }
+  return image
 }
 
 export async function saveKioskBackground(background: BackgroundImage | null) {
@@ -473,8 +474,21 @@ async function pickBackground(title: Message): Promise<BackgroundImage | null> {
   return { name: file.name, url }
 }
 
+function makeBackgroundThumbnail(image: HTMLImageElement) {
+  const scale = Math.min(1, 200 / Math.max(image.naturalWidth, image.naturalHeight))
+  const canvas = document.createElement('canvas')
+  canvas.width = Math.max(1, Math.round(image.naturalWidth * scale))
+  canvas.height = Math.max(1, Math.round(image.naturalHeight * scale))
+  const context = canvas.getContext('2d')
+  if (!context) return undefined
+  context.drawImage(image, 0, 0, canvas.width, canvas.height)
+  return canvas.toDataURL('image/webp', 0.8)
+}
+
 export const slideSettings = {
   load: () => desktop ? invoke<SlideSettings>('load_slide_settings') : loadBrowserSlideSettings(),
+  image: (id: Theme, workspaceId: number, thumbnail: boolean) =>
+    invoke<string>('load_slide_background', { id, workspaceId, thumbnail }),
   saveDefault: async (kind: SlideKind, theme: Theme | null) => {
     if (desktop) await invoke<void>('save_default_slide_theme', { kind, theme })
     else {
@@ -485,8 +499,11 @@ export const slideSettings = {
   importBackground: async () => {
     const background = await pickBackground('Choose a slide background')
     if (!background) return false
-    await validateBackground(background.url)
-    if (desktop) await invoke<void>('add_slide_background', { background })
+    const image = await validateBackground(background.url)
+    if (desktop) {
+      const thumbnail = makeBackgroundThumbnail(image)
+      await invoke<void>('add_slide_background', { background, thumbnail })
+    }
     else {
       await addBrowserSlideBackground(background)
       channel?.postMessage({ type: slideSettingsEvent })

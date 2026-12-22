@@ -19,11 +19,14 @@ export function isBuiltInTheme(theme: string): theme is BuiltInTheme {
   return builtInThemes.some(({ id }) => id === theme)
 }
 
-export interface SlideBackground extends BackgroundImage {
+export interface SlideBackground {
   id: ImageTheme
+  name: string
+  url?: string
 }
 
 export interface SlideSettings {
+  workspaceId?: number | null
   defaultThemes: Record<SlideKind, Theme | null>
   backgrounds: SlideBackground[]
 }

@@ -18,7 +18,7 @@ export function BackgroundPicker({ active, disabled = false, value, onChange }: 
   const list = useRef<HTMLUListElement>(null)
   const [activeIndex, setActiveIndex] = useState<number>()
   const options = [
-    ...builtInThemes.map(option => ({ id: option.id, name: t(option.label), url: undefined })),
+    ...builtInThemes.map(option => ({ id: option.id, name: t(option.label) })),
     ...(settings?.backgrounds ?? []),
   ]
   const selectedIndex = options.findIndex(option => option.id === value)
@@ -134,17 +134,17 @@ export function BackgroundPicker({ active, disabled = false, value, onChange }: 
           event.currentTarget.focus({ preventScroll: true })
           setActiveIndex(expanded ? undefined : Math.max(0, selectedIndex))
         }}>
-        {selected && <ThemeSwatch theme={selected.id} url={selected.url} />}
+        {selected && <ThemeSwatch theme={selected.id} />}
         <span id={`${id}-value`} className="background-picker-name">{selectedName}</span>
         <ChevronDown size={15} aria-hidden="true" />
       </button>
       {expanded && createPortal(
         <ul id={id} ref={list} className="background-picker-options" role="listbox" aria-labelledby={`${id}-label`}>
-          {options.map(({ id: theme, name, url }, index) => (
+          {options.map(({ id: theme, name }, index) => (
             <li key={theme} id={`${id}-${index}`} role="option" aria-selected={theme === value}
               className={index === highlighted ? 'active' : undefined}
               onMouseDown={event => event.preventDefault()} onClick={() => choose(theme)}>
-              <ThemeSwatch theme={theme} url={url} />
+              <ThemeSwatch theme={theme} />
               <span className="background-picker-name" title={name}>{name}</span>
               {theme === value && <Check size={15} aria-hidden="true" />}
             </li>

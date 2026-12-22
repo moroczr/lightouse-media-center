@@ -17,7 +17,7 @@ pub(super) fn initialize(db: &mut Connection) -> rusqlite::Result<()> {
         |row| row.get(0),
     )?;
     if migrated {
-        return Ok(());
+        return initialize_background_thumbnails(db);
     }
 
     let tx = db.transaction()?;
@@ -87,7 +87,17 @@ pub(super) fn initialize(db: &mut Connection) -> rusqlite::Result<()> {
          DROP TABLE old_slide_theme_defaults;
          DROP TABLE slide_preferences;",
     )?;
-    tx.commit()
+    tx.commit()?;
+    initialize_background_thumbnails(db)
+}
+
+fn initialize_background_thumbnails(db: &Connection) -> rusqlite::Result<()> {
+    db.execute_batch(
+        "CREATE TABLE IF NOT EXISTS slide_background_thumbnails (
+            id INTEGER PRIMARY KEY REFERENCES slide_backgrounds(id) ON DELETE CASCADE,
+            mime TEXT NOT NULL, data BLOB NOT NULL
+        );",
+    )
 }
 
 #[derive(Serialize)]
