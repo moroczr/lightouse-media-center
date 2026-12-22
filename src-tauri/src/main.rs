@@ -92,13 +92,35 @@ fn close_studio(window: tauri::WebviewWindow, app: tauri::AppHandle) -> Result<(
     Ok(())
 }
 
+fn lock_data_directory(directory: &std::path::Path) -> std::io::Result<std::fs::File> {
+    use std::{fs, io};
+
+    fs::create_dir_all(directory)?;
+    let file = fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(directory.join("studio.lock"))?;
+    match file.try_lock() {
+        Ok(()) => Ok(file),
+        Err(fs::TryLockError::WouldBlock) => Err(io::Error::new(
+            io::ErrorKind::AlreadyExists,
+            "Studio is already running for this data directory.",
+        )),
+        Err(fs::TryLockError::Error(error)) => Err(error),
+    }
+}
+
 fn main() {
-    tauri::Builder::default()
+    let app = tauri::Builder::default()
         .manage(StudioCloseGuard::default())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())
         .setup(|app| {
+            let directory = app.path().app_data_dir()?;
+            app.manage(lock_data_directory(&directory)?);
             update_menu::setup(app)?;
             #[cfg(windows)]
             prevent_browser_reload(
@@ -107,7 +129,6 @@ fn main() {
             )?;
             #[cfg(target_os = "macos")]
             release_media_shortcut();
-            let directory = app.path().app_data_dir()?;
             let bibles = app.path().home_dir()?.join(".verse-database");
             let library = Library::open(&directory, bibles)?;
             app.manage(Presentation::new(library.load_fade()?));
@@ -171,13 +192,35 @@ fn main() {
             presentation::control_playback,
             presentation::report_playback,
         ])
-        .build(tauri::generate_context!())
-        .expect("Lighthouse Media Center could not start")
-        .run(|app, event| {
-            if let tauri::RunEvent::ExitRequested { code: None, api, .. } = event {
-                if request_studio_close(app) {
-                    api.prevent_exit();
-                }
+        .build(tauri::generate_context!());
+    let app = match app {
+        Ok(app) => app,
+        Err(error) => {
+            eprintln!("Lighthouse Media Center could not start: {error}");
+            return;
+        }
+    };
+    app.run(|app, event| {
+        if let tauri::RunEvent::ExitRequested { code: None, api, .. } = event {
+            if request_studio_close(app) {
+                api.prevent_exit();
             }
-        });
+        }
+    });
+}
+
+
+#[cfg(test)]
+mod tests {
+    use super::lock_data_directory;
+
+    #[test]
+    fn only_one_studio_can_hold_the_data_directory() {
+        let directory = tempfile::tempdir().unwrap();
+        let lock = lock_data_directory(directory.path()).unwrap();
+        let second = lock_data_directory(directory.path()).unwrap_err();
+        assert_eq!(second.kind(), std::io::ErrorKind::AlreadyExists);
+        drop(lock);
+        assert!(lock_data_directory(directory.path()).is_ok());
+    }
 }
