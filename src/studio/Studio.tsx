@@ -240,6 +240,8 @@ function StudioWorkspace({ saved, workspaces, onWorkspacesChanged }: {
   const [displayBusy, setDisplayBusy] = useState(false)
   const [expanded, setExpanded] = useState(() => new Set(['worship']))
   const { stage, error: stageSyncError } = useStage()
+  const kioskReady = kiosk && !stageSyncError && stage.kioskRevision === stage.revision
+  const kioskStatus = kioskReady ? 'Kiosk connected' : kiosk ? 'Syncing Kiosk…' : 'Kiosk on standby'
   const [liveTextCues, setLiveTextCues] = useState<TextCue[]>([])
   const { settings: themeSettings, error: themeError, reload: reloadThemes } = useSlideThemes()
   const [savingTextTheme, setSavingTextTheme] = useState(false)
@@ -993,8 +995,8 @@ function StudioWorkspace({ saved, workspaces, onWorkspacesChanged }: {
         <aside className={`sidebar${sidebarOpen ? '' : ' sidebar--collapsed'}`}>
           <div className="sidebar-kiosk" role="group" aria-label={t('Kiosk controls')}>
             <div className="sidebar-kiosk-heading">
-              <div className="sidebar-kiosk-status" title={t(kiosk ? 'Kiosk connected' : 'Kiosk on standby')}>
-                <span className={`engine-light${kiosk ? ' engine-light--active' : ''}`} aria-hidden="true" />
+              <div className="sidebar-kiosk-status" title={t(kioskStatus)}>
+                <span className={`engine-light${kioskReady ? ' engine-light--active' : ''}`} aria-hidden="true" />
                 <span>{kiosk ? t('Kiosk connected') : t('Kiosk on standby')}</span>
               </div>
               <button type="button" className="icon-button" aria-label={sidebarAction} title={sidebarAction}

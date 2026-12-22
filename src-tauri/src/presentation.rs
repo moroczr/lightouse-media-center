@@ -75,6 +75,7 @@ impl Cue {
 pub struct Stage {
     revision: u64,
     playback_revision: u64,
+    kiosk_revision: Option<u64>,
     seek: Option<PlaybackSeek>,
     cue: Option<Cue>,
     blackout: bool,
@@ -93,6 +94,7 @@ impl Default for Stage {
         Self {
             revision: 0,
             playback_revision: 0,
+            kiosk_revision: None,
             seek: None,
             cue: None,
             blackout: false,
@@ -443,9 +445,10 @@ pub fn window_event(window: &Window, event: &WindowEvent) {
             let _ = app.emit_to("studio", "kiosk-closed", ());
             if let Some(presentation) = app.try_state::<Presentation>() {
                 let _ = presentation.update(app, |stage| {
-                    let playing = stage.playing;
+                    let changed = stage.playing || stage.kiosk_revision.take().is_some();
                     stage.playing = false;
-                    Ok(playing)
+                    stage.kiosk_revision = None;
+                    Ok(changed)
                 });
             }
         }
@@ -456,6 +459,26 @@ pub fn window_event(window: &Window, event: &WindowEvent) {
 #[tauri::command]
 pub fn get_stage(presentation: State<'_, Presentation>) -> CommandResult<Stage> {
     Ok(presentation.stage()?.clone())
+}
+
+#[tauri::command]
+pub fn acknowledge_kiosk_stage(
+    window: WebviewWindow,
+    app: AppHandle,
+    presentation: State<'_, Presentation>,
+    revision: u64,
+) -> CommandResult<()> {
+    if window.label() != "kiosk" {
+        return Ok(());
+    }
+    presentation.update(&app, |stage| {
+        if stage.revision != revision || stage.kiosk_revision == Some(revision) {
+            return Ok(false);
+        }
+        stage.kiosk_revision = Some(revision);
+        Ok(true)
+    })?;
+    Ok(())
 }
 
 #[tauri::command]

@@ -396,6 +396,7 @@ const hungarian = {
   'Slides': 'Diák',
   'New library': 'Új könyvtár',
   'Kiosk connected': 'Vetítő csatlakoztatva',
+  'Syncing Kiosk…': 'Vetítő szinkronizálása…',
   'Kiosk on standby': 'Vetítő készenlétben',
   'Cue List': 'Műsorelemek',
   'Split view': 'Osztott nézet',

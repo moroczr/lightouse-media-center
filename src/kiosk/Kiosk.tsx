@@ -1,13 +1,26 @@
 import { useEffect, useRef } from 'react'
 import { Audience } from '../shared/Audience'
-import { closeKiosk, desktop, recordKioskCue } from '../shared/bridge'
+import { acknowledgeKioskStage, closeKiosk, desktop, recordKioskCue } from '../shared/bridge'
 import { useKioskBackground, useStage } from '../shared/presentationSubscriptions'
 
 export default function Kiosk() {
-  const { stage } = useStage()
+  const { stage, ready, error } = useStage()
   const { background } = useKioskBackground()
   const { cue, revision, blackout } = stage
   const shownRevision = useRef<number | null>(null)
+
+  useEffect(() => {
+    if (!ready || error) return
+    let active = true
+    let retry: number | undefined
+    function acknowledge() {
+      void acknowledgeKioskStage(revision).catch(() => {
+        if (active) retry = window.setTimeout(acknowledge, 1000)
+      })
+    }
+    acknowledge()
+    return () => { active = false; window.clearTimeout(retry) }
+  }, [ready, error, revision])
 
   useEffect(() => {
     if (!cue || (blackout && cue.kind !== 'audio')) {

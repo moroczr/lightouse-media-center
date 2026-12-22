@@ -630,3 +630,24 @@ it('fades Kiosk audio for mute and transport while preserving the selected volum
     vi.useRealTimers()
   }
 })
+
+it('retries Kiosk stage registration and acknowledges the staged cue', async () => {
+  await bridge.present(slide('Ready after retry'))
+  const listen = bridge.listenStage
+  const subscription = vi.spyOn(bridge, 'listenStage')
+    .mockRejectedValueOnce(new Error('Transient subscription failure'))
+    .mockImplementation(listen)
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  try {
+    await render(<Kiosk />)
+    expect(container.querySelector('.audience--output .slide-text')).toBeNull()
+    await act(async () => { await vi.advanceTimersByTimeAsync(250) })
+    expect(container.querySelector('.audience--output .slide-text')?.textContent).toBe('Ready after retry')
+    const stage = await bridge.getStage()
+    expect(stage.kioskRevision).toBe(stage.revision)
+    expect(subscription).toHaveBeenCalledTimes(2)
+  } finally {
+    vi.useRealTimers()
+    await act(async () => { await bridge.present(null) })
+  }
+})

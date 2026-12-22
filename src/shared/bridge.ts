@@ -215,6 +215,7 @@ export async function listenStage(callback: (stage: Stage) => void) {
     if (event.data?.type === 'ready') {
       channel?.postMessage({ type: 'stage', stage: browserStage })
     }
+    if (event.data?.type === 'stage-acknowledged') applyBrowserAcknowledgement(event.data.revision)
     if (event.data?.type === 'report') {
       const { revision, playbackRevision, report } = event.data
       if (browserStage.revision !== revision || browserStage.playbackRevision !== playbackRevision || !hasPlayback(browserStage.cue)) return
@@ -239,6 +240,18 @@ export async function listenStage(callback: (stage: Stage) => void) {
 
 export function getStage(): Promise<Stage> {
   return desktop ? invoke('get_stage') : Promise.resolve(browserStage)
+}
+
+function applyBrowserAcknowledgement(revision: number) {
+  if (browserStage.revision === revision && browserStage.kioskRevision !== revision) {
+    publishBrowserStage({ ...browserStage, kioskRevision: revision })
+  }
+}
+
+export async function acknowledgeKioskStage(revision: number) {
+  if (desktop) return invoke<void>('acknowledge_kiosk_stage', { revision })
+  if (location.hash.startsWith('#kiosk')) channel?.postMessage({ type: 'stage-acknowledged', revision })
+  else applyBrowserAcknowledgement(revision)
 }
 
 export async function recordKioskCue(cue: AudienceCue) {
@@ -376,6 +389,7 @@ export async function listenKioskClosed(callback: () => void) {
 
 export async function openKiosk(displayId: string) {
   if (desktop) return invoke<void>('open_kiosk', { displayId })
+  if (browserStage.kioskRevision != null) publishBrowserStage({ ...browserStage, kioskRevision: null })
   popup = window.open('/#kiosk', 'lighthouse-kiosk', 'popup,width=1000,height=580')
   if (!popup) throw new Error('Allow pop-ups to open the preview Kiosk.')
   popup.focus()

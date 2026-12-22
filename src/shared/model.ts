@@ -188,6 +188,7 @@ export type PlaybackAction =
 
 export interface Stage {
   revision: number
+  kioskRevision?: number | null
   playbackRevision: number
   seek: { revision: number; position: number } | null
   cue: AudienceCue | null

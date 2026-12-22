@@ -125,6 +125,7 @@ fn main() {
             presentation::open_kiosk,
             presentation::close_kiosk,
             presentation::get_stage,
+            presentation::acknowledge_kiosk_stage,
             presentation::get_kiosk_history,
             presentation::record_kiosk_cue,
             presentation::present,
