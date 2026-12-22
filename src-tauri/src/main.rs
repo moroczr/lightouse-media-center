@@ -6,7 +6,7 @@ mod update_menu;
 
 use library::Library;
 use presentation::Presentation;
-use tauri::Manager;
+use tauri::{Emitter, Manager};
 
 #[cfg(windows)]
 fn prevent_browser_reload(window: &tauri::WebviewWindow) -> Result<(), Box<dyn std::error::Error>> {
@@ -64,8 +64,37 @@ fn release_media_shortcut() {
     }
 }
 
+const STUDIO_CLOSE_REQUESTED: &str = "studio-close-requested";
+
+#[derive(Default)]
+struct StudioCloseGuard(std::sync::atomic::AtomicBool);
+
+#[tauri::command]
+fn enable_studio_close_guard(
+    window: tauri::WebviewWindow,
+    guard: tauri::State<'_, StudioCloseGuard>,
+) -> Result<(), String> {
+    library::studio_only(&window)?;
+    guard.0.store(true, std::sync::atomic::Ordering::Relaxed);
+    Ok(())
+}
+
+fn request_studio_close(app: &tauri::AppHandle) -> bool {
+    app.get_webview_window("studio").is_some()
+        && app.state::<StudioCloseGuard>().0.load(std::sync::atomic::Ordering::Relaxed)
+        && app.emit_to("studio", STUDIO_CLOSE_REQUESTED, ()).is_ok()
+}
+
+#[tauri::command]
+fn close_studio(window: tauri::WebviewWindow, app: tauri::AppHandle) -> Result<(), String> {
+    library::studio_only(&window)?;
+    app.exit(0);
+    Ok(())
+}
+
 fn main() {
     tauri::Builder::default()
+        .manage(StudioCloseGuard::default())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())
@@ -86,8 +115,17 @@ fn main() {
             app.manage(library);
             Ok(())
         })
-        .on_window_event(presentation::window_event)
+        .on_window_event(|window, event| {
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                if window.label() == "studio" && request_studio_close(window.app_handle()) {
+                    api.prevent_close();
+                }
+            }
+            presentation::window_event(window, event);
+        })
         .invoke_handler(tauri::generate_handler![
+            close_studio,
+            enable_studio_close_guard,
             update_menu::enable_update_menu,
             update_menu::update_manifest_missing,
             library::transfer::close_workspace_preview,
@@ -133,6 +171,13 @@ fn main() {
             presentation::control_playback,
             presentation::report_playback,
         ])
-        .run(tauri::generate_context!())
-        .expect("Lighthouse Media Center could not start");
+        .build(tauri::generate_context!())
+        .expect("Lighthouse Media Center could not start")
+        .run(|app, event| {
+            if let tauri::RunEvent::ExitRequested { code: None, api, .. } = event {
+                if request_studio_close(app) {
+                    api.prevent_exit();
+                }
+            }
+        });
 }

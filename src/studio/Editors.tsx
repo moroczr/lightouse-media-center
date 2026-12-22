@@ -97,10 +97,11 @@ export function EditorActions({ editing, valid, showShortcuts }: {
   )
 }
 
-export function TextEditor({ existing, onSave, library, busy = false }: {
+export function TextEditor({ existing, onSave, library, onDirtyChange, busy = false }: {
   existing?: TextSlide
   busy?: boolean
   onSave?: (slide: TextSlide) => void
+  onDirtyChange?: (dirty: boolean) => void
   library?: {
     folder: string
     onSave: (slide: TextSlide) => string | undefined
@@ -113,6 +114,11 @@ export function TextEditor({ existing, onSave, library, busy = false }: {
   const [libraryError, setLibraryError] = useState('')
   const [entries, setEntries] = useState<TextEntry[]>(() => existing?.entries ?? [{ id: crypto.randomUUID(), text: '' }])
   const entryToFocus = useRef<string | null>(null)
+
+  const dirty = caption !== (existing?.captionFromFirstEntry ? '' : existing?.title ?? '')
+    || (existing ? entries !== existing.entries : entries.length > 1 || !!entries[0]?.text)
+  useEffect(() => { onDirtyChange?.(dirty) }, [dirty, onDirtyChange])
+  useEffect(() => () => onDirtyChange?.(false), [onDirtyChange])
 
   const explicitCaption = caption.trim()
   const captionFromFirstEntry = !explicitCaption

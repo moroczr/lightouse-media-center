@@ -1286,6 +1286,7 @@ it('previews a text file and imports its slides under an editable filename in th
 
 it('names the initial workspace, exports with packed media, and switches to an imported workspace', async () => {
   vi.spyOn(bridge, 'desktop', 'get').mockReturnValue(true)
+  vi.spyOn(bridge, 'listenStudioCloseRequested').mockResolvedValue(() => {})
   vi.spyOn(bridge, 'loadProject').mockImplementation(async () => currentId === 2 ? {
     ...saved, playlists: [{ id: 'imported', kind: 'playlist', title: 'Imported service', children: [] }],
   } : saved)
@@ -1360,4 +1361,33 @@ it('names the initial workspace, exports with packed media, and switches to an i
   expect(currentId).toBe(2)
   expect(container.textContent).toContain('Imported service')
   expect(container.querySelector('.workspace-selector option:checked')?.textContent).toBe('Sunday (current)')
+})
+
+it('protects unsaved playlist changes when native Studio requests close', async () => {
+  vi.spyOn(bridge, 'desktop', 'get').mockReturnValue(true)
+  let requestClose: (() => void) | undefined
+  vi.spyOn(bridge, 'listenStudioCloseRequested').mockImplementation(async receive => {
+    requestClose = receive
+    return () => {}
+  })
+  const service: Project = { ...saved, playlists: [{
+    ...saved.playlists[0], children: [{ id: 'song', title: 'Song', kind: 'audio', path: '/audio/song.mp3' }],
+  }] }
+  vi.spyOn(bridge, 'loadProject').mockResolvedValue(service)
+  const invoke = vi.fn(async (command: string) => command === 'list_workspaces'
+    ? { currentId: 1, workspaces: [{ id: 1, name: 'Current' }] }
+    : undefined)
+  vi.stubGlobal('__TAURI_INTERNALS__', { invoke })
+  await openStudio()
+  await act(async () => container.querySelector<HTMLButtonElement>('.playlist-link')!.click())
+  await openDialog('Remove all')
+  await openDialog('Remove all cues')
+  await act(async () => requestClose?.())
+  expect(container.querySelector('dialog[aria-label="Unsaved changes"]')).toBeTruthy()
+  expect(invoke).not.toHaveBeenCalledWith('close_studio', expect.anything(), undefined)
+  await openDialog('Keep editing')
+  expect(container.querySelector('dialog[aria-label="Unsaved changes"]')).toBeNull()
+  await act(async () => requestClose?.())
+  await openDialog('Discard changes')
+  expect(invoke.mock.calls.some(([command]) => command === 'close_studio')).toBe(true)
 })

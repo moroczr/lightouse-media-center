@@ -383,6 +383,10 @@ export async function isKioskOpen() {
   return desktop ? invoke<boolean>('kiosk_open') : !!popup && !popup.closed
 }
 
+export async function listenStudioCloseRequested(callback: () => void) {
+  return listen('studio-close-requested', callback)
+}
+
 export async function listenKioskClosed(callback: () => void) {
   return desktop ? listen('kiosk-closed', callback) : () => {}
 }

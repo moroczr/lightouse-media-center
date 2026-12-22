@@ -26,7 +26,7 @@ export function WorkspaceTransfer({ list, snapshot, onChanged, beforeSwitch }: {
   list: WorkspaceList
   snapshot: () => Promise<Project>
   onChanged: () => Promise<void>
-  beforeSwitch: () => Promise<void>
+  beforeSwitch: () => Promise<boolean>
 }) {
   const { t } = useLanguage()
   const [busy, setBusy] = useState(false)
@@ -67,13 +67,14 @@ export function WorkspaceTransfer({ list, snapshot, onChanged, beforeSwitch }: {
     void run(async () => {
       switch (action.kind) {
         case 'create':
-          await beforeSwitch()
+          if (!await beforeSwitch()) return
           await invoke('create_workspace', { name })
           break
         case 'rename':
           await invoke('rename_workspace', { id: action.workspace.id, name })
           break
         case 'delete':
+          if (action.workspace.id === list.currentId && !await beforeSwitch()) return
           await invoke('delete_workspace', { id: action.workspace.id })
           break
         case 'export':
@@ -115,7 +116,7 @@ export function WorkspaceTransfer({ list, snapshot, onChanged, beforeSwitch }: {
       <button type="button" className="icon-button" disabled={busy || !selected || selected.id === list.currentId}
         title={t('Switch workspace')} aria-label={t('Switch workspace')}
         onClick={() => selected && void run(async () => {
-          await beforeSwitch()
+          if (!await beforeSwitch()) return
           await invoke('select_workspace', { id: selected.id })
           await onChanged()
         })}><ArrowRightLeft size={15} /></button>

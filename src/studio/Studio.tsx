@@ -13,7 +13,7 @@ import { translateError } from '../shared/messages'
 import { useKioskBackground, useStage } from '../shared/presentationSubscriptions'
 import { useSlideThemes } from '../shared/SlideThemes'
 import {
-  bible, closeKiosk, desktop, displays, isKioskOpen, listenKioskClosed, loadProject, openKiosk, pickFolder,
+  bible, closeKiosk, desktop, displays, isKioskOpen, listenKioskClosed, listenStudioCloseRequested, loadProject, openKiosk, pickFolder,
   controlPlayback, present, resolveCue, saveProject, setBlackout, slideSettings,
 } from '../shared/bridge'
 import {
@@ -131,6 +131,27 @@ export default function Studio() {
   const [name, setName] = useState('')
   const [setupError, setSetupError] = useState('')
   const [creating, setCreating] = useState(false)
+  const [closeRequests, setCloseRequests] = useState(0)
+  const studioCloseRequested = useEffectEvent(() => {
+    if (workspace.status === 'ready') setCloseRequests(count => count + 1)
+    else if (!creating) void invoke('close_studio')
+  })
+  useEffect(() => {
+    if (!desktop) return
+    let active = true
+    let cleanup: (() => void) | undefined
+    void listenStudioCloseRequested(() => {
+      if (active) studioCloseRequested()
+    }).then(unlisten => {
+      if (active) {
+        cleanup = unlisten
+        return invoke('enable_studio_close_guard')
+      }
+      unlisten()
+    }).catch(reason => console.error('Could not register Studio close handler.', reason))
+    return () => { active = false; cleanup?.() }
+  }, [])
+
   const loading = workspace.status === 'loading'
 
   async function load(previousId?: number | null): Promise<WorkspaceLoad> {
@@ -169,7 +190,7 @@ export default function Studio() {
 
   if (workspace.status === 'ready') {
     return <StudioWorkspace key={workspace.list?.currentId ?? 'browser'} saved={workspace.saved}
-      workspaces={workspace.list} onWorkspacesChanged={async () => {
+      closeRequests={closeRequests} workspaces={workspace.list} onWorkspacesChanged={async () => {
         try {
           const next = await load(workspace.list?.currentId)
           if (next.status === 'ready' && next.list?.currentId !== workspace.list?.currentId) bible.clearSearchCache()
@@ -217,8 +238,8 @@ function emptyPlaylist(): Group {
   return { id: crypto.randomUUID(), kind: 'playlist', title: '', children: [] }
 }
 
-function StudioWorkspace({ saved, workspaces, onWorkspacesChanged }: {
-  saved: Project | null; workspaces?: WorkspaceList; onWorkspacesChanged: () => Promise<void>
+function StudioWorkspace({ saved, workspaces, closeRequests, onWorkspacesChanged }: {
+  saved: Project | null; workspaces?: WorkspaceList; closeRequests: number; onWorkspacesChanged: () => Promise<void>
 }) {
   const { t } = useLanguage()
   const workspaceId = workspaces?.currentId ?? undefined
@@ -277,6 +298,25 @@ function StudioWorkspace({ saved, workspaces, onWorkspacesChanged }: {
   const pendingSend = useRef<AbortController | null>(null)
   useLayoutEffect(() => () => pendingSend.current?.abort(), [])
   const saves = useRef(Promise.resolve(true))
+  const [slideDirty, setSlideDirty] = useState(false)
+  const [oneOffDirty, setOneOffDirty] = useState(false)
+  const textDirty = slideDirty || oneOffDirty
+  const [leavePrompt, setLeavePrompt] = useState<{ resolve: (leave: boolean) => void }>()
+  const leavePending = useRef(false)
+  const [leaveSaving, setLeaveSaving] = useState(false)
+  const [leaveTitle, setLeaveTitle] = useState('')
+  const handledCloseRequests = useRef(closeRequests)
+  const pendingWrite = useRef(0)
+  useEffect(() => {
+    if (desktop) return
+    function warn(event: BeforeUnloadEvent) {
+      if (!dirty && !textDirty && !saveError && !pendingWrite.current) return
+      event.preventDefault()
+      event.returnValue = ''
+    }
+    window.addEventListener('beforeunload', warn)
+    return () => window.removeEventListener('beforeunload', warn)
+  }, [dirty, textDirty, saveError])
   const displayInUse = useRef<string | null>(null)
   const displayOperation = useRef(0)
   const drag = useCueDrag(dropCue, moveItem)
@@ -359,6 +399,7 @@ function StudioWorkspace({ saved, workspaces, onWorkspacesChanged }: {
   // Settings and playlists share one storage record. Merge each write with the
   // last successful playlist snapshot so an unrelated setting cannot save a draft.
   function writeWorkspace(settings: Project, changeLists?: (lists: Group[]) => Group[]) {
+    pendingWrite.current++
     const write = saves.current.then(async () => {
       const lists = lastWrite.current.playlists
       const next = { ...settings, playlists: changeLists ? changeLists(lists) : lists }
@@ -370,10 +411,41 @@ function StudioWorkspace({ saved, workspaces, onWorkspacesChanged }: {
     }).catch(reason => {
       setSaveError(`Could not save changes: ${errorText(reason)}`)
       return false
-    })
+    }).finally(() => { pendingWrite.current-- })
     saves.current = write
     return write
   }
+
+  async function beforeLeave() {
+    if (leavePending.current) return false
+    leavePending.current = true
+    try {
+      const saved = await saves.current
+      const persistedList = lastWrite.current.playlists.find(list => list.id === active.id)
+      const unsavedPlaylist = persistedList ? JSON.stringify(persistedList) !== JSON.stringify(active) : !!active.children.length
+      if (saved && !unsavedPlaylist && !textDirty) return true
+      setLeaveTitle(active.title)
+      return await new Promise<boolean>(resolve => setLeavePrompt({ resolve }))
+    } finally {
+      leavePending.current = false
+    }
+  }
+
+  function finishLeave(leave: boolean) {
+    leavePrompt?.resolve(leave)
+    setLeavePrompt(undefined)
+  }
+
+  const requestClose = useEffectEvent(async () => {
+    if (!await beforeLeave()) return
+    try { await invoke('close_studio') }
+    catch (reason) { tell(errorText(reason), true) }
+  })
+  useEffect(() => {
+    if (closeRequests === handledCloseRequests.current) return
+    handledCloseRequests.current = closeRequests
+    void requestClose()
+  }, [closeRequests])
 
   useEffect(() => {
     const panel = cuePanel.current
@@ -493,6 +565,7 @@ function StudioWorkspace({ saved, workspaces, onWorkspacesChanged }: {
       : [...lists, snapshot])
     if (written) updatePlaylist(current => current === active ? snapshot : { ...current, title })
     setSavingPlaylist(false)
+    return written
   }
 
   function cueItem(id: string | undefined, branchId?: string) {
@@ -1032,10 +1105,7 @@ function StudioWorkspace({ saved, workspaces, onWorkspacesChanged }: {
                 if (!await saves.current) throw new Error('Could not save changes before workspace transfer.')
                 return lastWrite.current
               }}
-              beforeSwitch={async () => {
-                if (dirty) throw new Error('Save or discard the playlist draft before switching workspaces.')
-                if (!await saves.current) throw new Error('Could not save changes before workspace transfer.')
-              }} />}
+              beforeSwitch={beforeLeave} />}
             <section aria-labelledby="playlists-heading">
               <div className="sidebar-heading">
                 <h2 id="playlists-heading">{t('Playlists')}</h2>
@@ -1241,7 +1311,7 @@ function StudioWorkspace({ saved, workspaces, onWorkspacesChanged }: {
                       <h2>{t('Edit text slide')}</h2>
                       <button type="button" className="button" onClick={() => finishCueEdit('text')}>{t('Cancel')}</button>
                     </div>
-                    <TextEditor key={textPanel.existing.id} existing={textPanel.existing} busy={transmitting}
+                    <TextEditor onDirtyChange={setSlideDirty} key={textPanel.existing.id} existing={textPanel.existing} busy={transmitting}
                       onSave={slide => saveItem(textTarget.id, slide, textPanel.existing)} />
                   </>
                 )}
@@ -1250,7 +1320,7 @@ function StudioWorkspace({ saved, workspaces, onWorkspacesChanged }: {
                     <div className="workspace-context">
                       <h2>{t(textPanel.existing ? 'Edit saved text slide' : 'New text slide')}</h2>
                     </div>
-                    <TextEditor existing={textPanel.existing} library={{
+                    <TextEditor onDirtyChange={setSlideDirty} existing={textPanel.existing} library={{
                       folder: textPanel.folder,
                       onBack: () => setTextPanel({ kind: 'library' }),
                       onSave: slide => saveLibraryTextSlide(slide, textPanel.folder),
@@ -1318,7 +1388,7 @@ function StudioWorkspace({ saved, workspaces, onWorkspacesChanged }: {
             if (!error) setEditor(null)
             return error
           }} />}
-        {editor.kind === 'one-off' && <TextEditor busy={transmitting} onSave={slide => addPickedCue(editor.parent, slide)} />}
+        {editor.kind === 'one-off' && <TextEditor onDirtyChange={setOneOffDirty} busy={transmitting} onSave={slide => addPickedCue(editor.parent, slide)} />}
         {editor.kind === 'playlist' && <NameEditor label={t('Playlist name')} action={t('Create playlist')} onSave={name => addPlaylist(name, editor.parent)} />}
         {editor.kind === 'rename' && <NameEditor label={t('Name')} action={t('Save changes')} initialValue={editor.existing.title} onSave={name => rename(editor.existing, editor.parent, name)} />}
         {editor.kind === 'kiosk-background' && <KioskBackgroundEditor background={background} loadError={backgroundError} />}
@@ -1344,6 +1414,28 @@ function StudioWorkspace({ saved, workspaces, onWorkspacesChanged }: {
             }}>{t('Remove')}</button>
           </div>
         </div>}
+      </Dialog>}
+      {leavePrompt && <Dialog title={t('Unsaved changes')} onClose={() => { if (!leaveSaving) finishLeave(false) }}>
+        <form className="editor" onSubmit={event => {
+          event.preventDefault()
+          if (!dirty || textDirty || !leaveTitle.trim() || leaveSaving) return
+          setLeaveSaving(true)
+          void savePlaylist(leaveTitle.trim()).then(saved => {
+            if (saved) finishLeave(true)
+          }).finally(() => setLeaveSaving(false))
+        }}>
+          <p>{t(textDirty ? 'Return to the slide editor to save, or discard your unsaved changes.'
+            : dirty ? 'Save your playlist before leaving?' : 'Some changes could not be saved.')}</p>
+          {!textDirty && !original && <label>{t('Playlist name')}
+            <input maxLength={100} value={leaveTitle} onChange={event => setLeaveTitle(event.target.value)} />
+          </label>}
+          {saveError && <p role="alert">{translateError(t, saveError)}</p>}
+          <div className="dialog-actions">
+            <button type="button" className="button" disabled={leaveSaving} onClick={() => finishLeave(false)}>{t('Keep editing')}</button>
+            <button type="button" className="button button-danger" disabled={leaveSaving} onClick={() => finishLeave(true)}>{t('Discard changes')}</button>
+            {dirty && !textDirty && <button type="submit" className="button button-primary" disabled={leaveSaving || !leaveTitle.trim()}>{t('Save playlist')}</button>}
+          </div>
+        </form>
       </Dialog>}
     </div>
   )
