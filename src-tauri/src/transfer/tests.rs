@@ -376,3 +376,47 @@ fn packed_export_releases_database_before_opening_media() {
         assert!(copying && db_available);
     });
 }
+
+#[test]
+fn imports_rewrite_case_variant_scripture_references_and_defaults() {
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    let from = Library::open(&root.join("from"), root.join("from-bibles")).unwrap();
+    let to = Library::open(&root.join("to"), root.join("to-bibles")).unwrap();
+    edition(&from, "Bundled verse");
+    let db = Connection::open(to.bible_directory.join("en.sqlite3")).unwrap();
+    db.execute_batch(BIBLE_SCHEMA).unwrap();
+    db.execute_batch("INSERT INTO translations VALUES('en','English');
+        INSERT INTO books VALUES('en','GEN','Genesis',1,0);
+        INSERT INTO verses VALUES('en','GEN',1,1,'Local verse')").unwrap();
+    drop(db);
+    from.db().unwrap().execute("UPDATE workspace SET name = 'Service' WHERE id = 1", []).unwrap();
+    let mut project = empty();
+    project["playlists"] = json!([{"id":"p","kind":"playlist","title":"Playlist","children":[
+        {"id":"s","kind":"scripture","title":"Genesis","theme":"plain","reference":{
+            "book":"GEN","translation":"EN","chapter":1,"verse":1
+        }}
+    ]}]);
+    let path = root.join("complete.lhworkspace");
+    portable::write(&from, project.clone(), 1, false, &path).unwrap();
+    let (mut zip, portable::Import::Complete(index)) = portable::open(&path).unwrap() else { panic!() };
+    portable::restore(&to, &mut zip, index, "Complete").unwrap();
+
+    let legacy = root.join("legacy.lhworkspace");
+    let catalog = Catalog::load(&from, &project).unwrap();
+    archive::write(&from, &catalog, catalog.manifest.clone(), &legacy).unwrap();
+    let (mut zip, portable::Import::Legacy(manifest)) = portable::open(&legacy).unwrap() else { panic!() };
+    archive::restore_legacy(&to, &mut zip, manifest, "Legacy").unwrap();
+
+    for workspace in [2, 3] {
+        let db = to.db().unwrap();
+        workspaces::select(&db, workspace).unwrap();
+        let settings = bible_settings::settings(bible_settings::catalog(&to, &db).unwrap(), &bible_settings::read_preferences(&db).unwrap());
+        assert_eq!(settings.default_id.as_deref(), Some("en"));
+        drop(db);
+        let project = to.project().unwrap().unwrap();
+        let id = project["playlists"][0]["children"][0]["reference"]["translation"].as_str().unwrap();
+        assert_eq!(id, "en");
+        assert!(to.open_bible(id).is_ok());
+    }
+}

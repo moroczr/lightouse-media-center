@@ -108,6 +108,11 @@ pub(super) fn stage_entry(zip: &mut Archive, key: &str, directory: &Path) -> Res
     Ok(staged)
 }
 
+pub(super) fn installed_edition_id<'a>(installed: &'a [bible_settings::BibleDatabase], id: &'a str) -> &'a str {
+    installed.iter().find(|item| item.translation.id.eq_ignore_ascii_case(id))
+        .map_or(id, |item| item.translation.id.as_str())
+}
+
 pub(super) fn stage_missing_editions<'a>(
     library: &Library,
     zip: &mut Archive,
@@ -318,6 +323,7 @@ fn restore_into(
     for (key, image) in &m.backgrounds {
         theme_ids.insert(key.clone(), restore_theme(&tx, image, id)?);
     }
+    let installed = bible_settings::catalog(library, &tx)?;
     let lists = list(&mut project, "playlists")?;
     for existing in lists.iter_mut() {
         let mut p: Cue = serde_json::from_value(existing.clone()).map_err(message)?;
@@ -339,7 +345,10 @@ fn restore_into(
                     .ok_or("Unresolved playlist media.")?
                     .clone();
             }
-            if let Body::Scripture { theme, .. } = body {
+            if let Body::Scripture { theme, reference } = body {
+                if name.is_some() {
+                    reference.translation = installed_edition_id(&installed, &reference.translation).to_owned();
+                }
                 if let Some(local) = theme_ids.get(theme) {
                     *theme = local.clone()
                 }
@@ -397,8 +406,7 @@ fn restore_into(
             slides.push(value)
         }
     }
-    let installed = bible_settings::catalog(library, &tx)?;
-    let enabled = m.bibles.iter().map(|b| b.id.clone()).collect();
+    let enabled = m.bibles.iter().map(|b| installed_edition_id(&installed, &b.id).to_owned()).collect();
     for b in m.bibles {
         if name.is_some()
             && installed

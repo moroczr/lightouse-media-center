@@ -543,11 +543,13 @@ pub(super) fn restore(
     for (key, image) in index.slide_backgrounds {
         themes.insert(key, archive::restore_theme(&tx, &image, id)?);
     }
+    let installed = bible_settings::catalog(library, &tx)?;
     let mut playlists: Vec<Cue> =
         serde_json::from_value(index.project["playlists"].clone()).map_err(message)?;
     for playlist in &mut playlists {
         playlist.walk(&mut |body| {
-            if let Body::Scripture { theme, .. } = body {
+            if let Body::Scripture { theme, reference } = body {
+                reference.translation = archive::installed_edition_id(&installed, &reference.translation).to_owned();
                 if let Some(value) = themes.get(theme) {
                     *theme = value.clone();
                 }
@@ -577,7 +579,6 @@ pub(super) fn restore(
         params![id, index.fade],
     )
     .map_err(message)?;
-    let installed = bible_settings::catalog(library, &tx)?;
     for bible in &index.bibles {
         if installed
             .iter()
@@ -589,7 +590,10 @@ pub(super) fn restore(
         let dest = library.bible_directory.join(format!("{bible}.sqlite3"));
         changes.adopt(&dest, staged)?;
     }
-    bible_settings::BiblePreferences::write(&tx, id, index.bibles, index.default_bible)?;
+    let canonical_id = |id: &str| archive::installed_edition_id(&installed, id).to_owned();
+    let enabled = index.bibles.iter().map(|bible| canonical_id(bible)).collect();
+    let default = index.default_bible.as_deref().map(canonical_id);
+    bible_settings::BiblePreferences::write(&tx, id, enabled, default)?;
     tx.execute(
         "UPDATE workspace SET project = ?1 WHERE id = ?2",
         params![index.project.to_string(), id],
