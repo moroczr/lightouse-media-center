@@ -1,4 +1,4 @@
-import { WorkspaceTransfer, type WorkspaceList } from './WorkspaceTransfer'
+import { WorkspaceTransfer, type WorkspaceChange, type WorkspaceList } from './WorkspaceTransfer'
 import { invoke } from '@tauri-apps/api/core'
 import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import {
@@ -130,6 +130,7 @@ export default function Studio() {
   const [workspace, setWorkspace] = useState<WorkspaceLoad>({ status: 'loading' })
   const [name, setName] = useState('')
   const [setupError, setSetupError] = useState('')
+  const [workspaceWarning, setWorkspaceWarning] = useState('')
   const [creating, setCreating] = useState(false)
   const [closeRequests, setCloseRequests] = useState(0)
   const studioCloseRequested = useEffectEvent(() => {
@@ -178,11 +179,21 @@ export default function Studio() {
     setCreating(true)
     setSetupError('')
     try {
-      await invoke('create_workspace', { name })
+      const change = await invoke<WorkspaceChange>('create_workspace', { name })
+      setWorkspaceWarning(change?.warnings.join(' · ') ?? '')
       setName('')
       setWorkspace({ status: 'loading' })
     } catch (reason) {
       setSetupError(errorText(reason))
+      try {
+        const next = await load()
+        if (next.status === 'ready') {
+          setWorkspaceWarning(errorText(reason))
+          setWorkspace(next)
+        }
+      } catch {
+        // The current selection remains unknown. The setup form keeps the original error visible.
+      }
     } finally {
       setCreating(false)
     }
@@ -190,9 +201,10 @@ export default function Studio() {
 
   if (workspace.status === 'ready') {
     return <StudioWorkspace key={workspace.list?.currentId ?? 'browser'} saved={workspace.saved}
-      closeRequests={closeRequests} workspaces={workspace.list} onWorkspacesChanged={async () => {
+      closeRequests={closeRequests} workspaceWarning={workspaceWarning} workspaces={workspace.list} onWorkspacesChanged={async change => {
         try {
           const next = await load(workspace.list?.currentId)
+          setWorkspaceWarning(change?.warnings.join(' · ') ?? '')
           if (next.status === 'ready' && next.list?.currentId !== workspace.list?.currentId) bible.clearSearchCache()
           setWorkspace(next)
         } catch (reason) {
@@ -238,8 +250,8 @@ function emptyPlaylist(): Group {
   return { id: crypto.randomUUID(), kind: 'playlist', title: '', children: [] }
 }
 
-function StudioWorkspace({ saved, workspaces, closeRequests, onWorkspacesChanged }: {
-  saved: Project | null; workspaces?: WorkspaceList; closeRequests: number; onWorkspacesChanged: () => Promise<void>
+function StudioWorkspace({ saved, workspaces, closeRequests, workspaceWarning, onWorkspacesChanged }: {
+  saved: Project | null; workspaces?: WorkspaceList; closeRequests: number; workspaceWarning: string; onWorkspacesChanged: (change?: WorkspaceChange) => Promise<void>
 }) {
   const { t } = useLanguage()
   const workspaceId = workspaces?.currentId ?? undefined
@@ -1157,6 +1169,7 @@ function StudioWorkspace({ saved, workspaces, closeRequests, onWorkspacesChanged
             />
 
             {[
+              workspaceWarning && t('Workspace changed with a warning: {detail}', { detail: workspaceWarning }),
               translateError(t, saveError || stage.error || ''),
               stageSyncError && t('Could not sync live output: {detail}', { detail: translateError(t, stageSyncError) }),
             ].map((problem, index) => problem && (

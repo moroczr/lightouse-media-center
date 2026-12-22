@@ -7,6 +7,7 @@ import { translateError } from '../shared/messages'
 import type { Project } from '../shared/model'
 
 export type Workspace = { id: number; name: string }
+export type WorkspaceChange = { warnings: string[] }
 export type WorkspaceList = { currentId: number | null; workspaces: Workspace[] }
 
 type Preview = { token: number; name: string; packedMedia: boolean }
@@ -25,7 +26,7 @@ const actionTitles = {
 export function WorkspaceTransfer({ list, snapshot, onChanged, beforeSwitch }: {
   list: WorkspaceList
   snapshot: () => Promise<Project>
-  onChanged: () => Promise<void>
+  onChanged: (change?: WorkspaceChange) => Promise<void>
   beforeSwitch: () => Promise<boolean>
 }) {
   const { t } = useLanguage()
@@ -74,6 +75,18 @@ export function WorkspaceTransfer({ list, snapshot, onChanged, beforeSwitch }: {
     setAction(next)
   }
 
+  async function changeSelection(command: string, args: Record<string, unknown>) {
+    let result: WorkspaceChange
+    try {
+      result = await invoke<WorkspaceChange>(command, args)
+    } catch (reason) {
+      // A lost response can leave the mutation committed. Reload the selected workspace either way.
+      await onChanged()
+      throw reason
+    }
+    await onChanged(result)
+  }
+
   function submit(event: FormEvent) {
     event.preventDefault()
     if (!action) return
@@ -81,14 +94,14 @@ export function WorkspaceTransfer({ list, snapshot, onChanged, beforeSwitch }: {
       switch (action.kind) {
         case 'create':
           if (!await beforeSwitch()) return
-          await invoke('create_workspace', { name })
+          await changeSelection('create_workspace', { name })
           break
         case 'rename':
           await invoke('rename_workspace', { id: action.workspace.id, name })
           break
         case 'delete':
           if (action.workspace.id === list.currentId && !await beforeSwitch()) return
-          await invoke('delete_workspace', { id: action.workspace.id, removeMedia })
+          await changeSelection('delete_workspace', { id: action.workspace.id, removeMedia })
           break
         case 'export':
           if (!await invoke<boolean>('workspace_export', {
@@ -106,7 +119,7 @@ export function WorkspaceTransfer({ list, snapshot, onChanged, beforeSwitch }: {
           setStatus(t('Workspace imported.'))
           break
       }
-      if (action.kind !== 'export') await onChanged()
+      if (action.kind === 'rename' || action.kind === 'import') await onChanged()
       setAction(undefined)
     })
   }
@@ -130,8 +143,7 @@ export function WorkspaceTransfer({ list, snapshot, onChanged, beforeSwitch }: {
         title={t('Switch workspace')} aria-label={t('Switch workspace')}
         onClick={() => selected && void run(async () => {
           if (!await beforeSwitch()) return
-          await invoke('select_workspace', { id: selected.id })
-          await onChanged()
+          await changeSelection('select_workspace', { id: selected.id })
         })}><ArrowRightLeft size={15} /></button>
     </div>
     <div className="workspace-actions">

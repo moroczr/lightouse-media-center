@@ -171,19 +171,35 @@ fn list(db: &Connection) -> CommandResult<WorkspaceList> {
     })
 }
 
-pub(super) fn refresh(
-    app: &AppHandle,
-    library: &Library,
-    presentation: &Presentation,
-) -> CommandResult<()> {
-    *library.picks()? = Picks::default();
-    if let Some(kiosk) = app.get_webview_window("kiosk") {
-        kiosk.destroy().map_err(message)?;
+#[derive(Default, Serialize)]
+pub struct WorkspaceChange {
+    warnings: Vec<String>,
+}
+
+impl WorkspaceChange {
+    fn record(&mut self, result: CommandResult<()>) {
+        if let Err(error) = result {
+            self.warnings.push(error);
+        }
     }
-    presentation.reset(app, library.load_fade()?)?;
-    app.emit("slide-settings-updated", ()).map_err(message)?;
-    app.emit("kiosk-background-updated", library.kiosk_background()?)
-        .map_err(message)
+}
+
+fn refresh(app: &AppHandle, library: &Library, presentation: &Presentation) -> WorkspaceChange {
+    let mut result = WorkspaceChange::default();
+    result.record(library.picks().map(|mut picks| *picks = Picks::default()));
+    let fade = library.load_fade().unwrap_or_else(|error| {
+        result.warnings.push(error);
+        false
+    });
+    result.record(presentation.reset(app, fade));
+    if let Some(kiosk) = app.get_webview_window("kiosk") {
+        result.record(kiosk.destroy().map_err(message));
+    }
+    result.record(app.emit("slide-settings-updated", ()).map_err(message));
+    result.record(library.kiosk_background().and_then(|background| {
+        app.emit("kiosk-background-updated", background).map_err(message)
+    }));
+    result
 }
 
 #[tauri::command]
@@ -203,7 +219,7 @@ pub fn create_workspace(
     library: State<'_, Library>,
     presentation: State<'_, Presentation>,
     name: String,
-) -> CommandResult<()> {
+) -> CommandResult<WorkspaceChange> {
     studio_only(&window)?;
     let name = self::name(&name)?;
     {
@@ -235,7 +251,7 @@ pub fn create_workspace(
         }
         tx.commit().map_err(message)?;
     }
-    refresh(&app, &library, &presentation)
+    Ok(refresh(&app, &library, &presentation))
 }
 
 #[tauri::command]
@@ -267,7 +283,7 @@ pub fn select_workspace(
     library: State<'_, Library>,
     presentation: State<'_, Presentation>,
     id: i64,
-) -> CommandResult<()> {
+) -> CommandResult<WorkspaceChange> {
     studio_only(&window)?;
     {
         let db = library.db()?;
@@ -282,11 +298,11 @@ pub fn select_workspace(
             return Err("Workspace is unavailable.".into());
         }
         if current_id(&db)? == Some(id) {
-            return Ok(());
+            return Ok(WorkspaceChange::default());
         }
         select(&db, id)?;
     }
-    refresh(&app, &library, &presentation)
+    Ok(refresh(&app, &library, &presentation))
 }
 
 fn modified_marker(metadata: &fs::Metadata) -> Option<String> {
@@ -397,7 +413,7 @@ pub fn delete_workspace(
     presentation: State<'_, Presentation>,
     id: i64,
     remove_media: bool,
-) -> CommandResult<()> {
+) -> CommandResult<WorkspaceChange> {
     studio_only(&window)?;
     let was_current = {
         let mut db = library.db()?;
@@ -422,13 +438,15 @@ pub fn delete_workspace(
         tx.commit().map_err(message)?;
         was_current
     };
-    if was_current {
-        refresh(&app, &library, &presentation)?;
-    }
+    let mut result = if was_current {
+        refresh(&app, &library, &presentation)
+    } else {
+        WorkspaceChange::default()
+    };
     if remove_media {
-        remove_import_media(&library)?;
+        result.record(remove_import_media(&library));
     }
-    Ok(())
+    Ok(result)
 }
 
 #[cfg(test)]

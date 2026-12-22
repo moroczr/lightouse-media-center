@@ -1304,7 +1304,9 @@ it('names the initial workspace, exports with packed media, and switches to an i
         workspaces.push({ id: 2, name: args.name! })
         break
       case 'workspace_export': return true
-      case 'select_workspace': currentId = args.id!
+      case 'select_workspace':
+        currentId = args.id!
+        return { warnings: ['Could not close the old Kiosk.'] }
     }
   })
   vi.stubGlobal('__TAURI_INTERNALS__', { invoke: ipc })
@@ -1360,6 +1362,7 @@ it('names the initial workspace, exports with packed media, and switches to an i
   await click('Switch workspace')
   expect(currentId).toBe(2)
   expect(container.textContent).toContain('Imported service')
+  expect(container.textContent).toContain('Could not close the old Kiosk.')
   expect(container.querySelector('.workspace-selector option:checked')?.textContent).toBe('Sunday (current)')
 })
 

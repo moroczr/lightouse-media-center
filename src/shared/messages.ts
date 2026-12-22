@@ -399,6 +399,7 @@ const hungarian = {
   'Syncing Kiosk…': 'Vetítő szinkronizálása…',
   'Remove unused media files created by workspace imports': 'A munkaterület-importálás során létrehozott, nem használt médiafájlok eltávolítása',
   'Storage to recover: {size}': 'Felszabadítható tárhely: {size}',
+  'Workspace changed with a warning: {detail}': 'A munkaterület módosult. Figyelmeztetés: {detail}',
   'Some changes could not be saved.': 'Néhány változtatást nem sikerült menteni.',
   'Keep editing': 'Szerkesztés folytatása',
   'Save your playlist before leaving?': 'Menti a lejátszási listát kilépés előtt?',
