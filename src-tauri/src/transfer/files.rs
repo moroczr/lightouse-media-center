@@ -31,7 +31,7 @@ impl Changes {
             Err(e) => Err(message(e)),
         }
     }
-    pub fn file(&mut self, path: &Path) -> Result<&Path> {
+    fn prepare_file<'a>(&mut self, path: &'a Path) -> Result<&'a Path> {
         let dir = path.parent().ok_or("Invalid import destination.")?;
         self.directory(dir)?;
         if let Ok(m) = path.symlink_metadata() {
@@ -39,6 +39,15 @@ impl Changes {
                 return Err(format!("Cannot overwrite {}", path.display()));
             }
         }
+        Ok(dir)
+    }
+    pub fn adopt(&mut self, path: &Path, file: NamedTempFile) -> Result<()> {
+        self.prepare_file(path)?;
+        self.pending.insert(path.to_owned(), file.into_temp_path());
+        Ok(())
+    }
+    pub fn file(&mut self, path: &Path) -> Result<&Path> {
+        let dir = self.prepare_file(path)?;
         let staged = match self.pending.entry(path.to_owned()) {
             std::collections::btree_map::Entry::Occupied(e) => e.into_mut(),
             std::collections::btree_map::Entry::Vacant(e) => e.insert(

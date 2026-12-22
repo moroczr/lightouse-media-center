@@ -102,6 +102,31 @@ pub(super) fn extract(zip: &mut Archive, key: &str, file: &mut impl Write) -> Re
     io::copy(&mut entry, file).map_err(message)?;
     file.flush().map_err(message)
 }
+pub(super) fn stage_entry(zip: &mut Archive, key: &str, directory: &Path) -> Result<NamedTempFile> {
+    let mut staged = NamedTempFile::new_in(directory).map_err(message)?;
+    extract(zip, key, &mut staged)?;
+    Ok(staged)
+}
+
+pub(super) fn stage_missing_editions<'a>(
+    library: &Library,
+    zip: &mut Archive,
+    ids: impl Iterator<Item = &'a str>,
+) -> Result<HashMap<String, NamedTempFile>> {
+    let installed = bible_settings::catalog(library, &*library.db()?)?;
+    let mut staged = HashMap::new();
+    for id in ids {
+        if installed.iter().any(|item| item.translation.id.eq_ignore_ascii_case(id)) {
+            continue;
+        }
+        let incoming = stage_entry(zip, &format!("bibles/{id}.sqlite3"), &library.bible_directory)?;
+        let output = NamedTempFile::new_in(&library.bible_directory).map_err(message)?;
+        copy_edition(incoming.path(), output.path(), id)?;
+        staged.insert(id.to_owned(), output);
+    }
+    Ok(staged)
+}
+
 // Keep a digest only for files created by workspace import. It lets us move a previous
 // import to a new destination without deleting an original file or a later user edit.
 fn media_digest(path: &Path) -> Result<String> {
@@ -146,7 +171,7 @@ pub(super) fn restore_theme(
 }
 
 fn restore_media(
-    zip: &mut Archive,
+    mut prepare: impl FnMut(&str, &Path, &mut Changes) -> Result<String>,
     project: &mut Value,
     folders: &[Folder],
     dest: &Path,
@@ -206,14 +231,9 @@ fn restore_media(
                 .map(PathBuf::from)
                 .or_else(|| old.as_ref().map(|p| p.join(f)));
             let owned = managed.remove(f);
-            let staged = changes.file(&target)?.to_owned();
-            extract(
-                zip,
-                &format!("media/{key}"),
-                &mut File::create(&staged).map_err(message)?,
-            )?;
+            let digest = prepare(&format!("media/{key}"), &target, changes)?;
             if !target.exists() || (previous.as_ref() == Some(&target) && owned.is_some()) {
-                managed.insert(f.clone(), media_digest(&staged)?);
+                managed.insert(f.clone(), digest);
             }
             if let (Some(prior), Some(expected)) = (previous, owned) {
                 if prior != target
@@ -257,6 +277,19 @@ fn restore_into(
     dest: &Path,
     name: Option<&str>,
 ) -> Result<Value> {
+    let mut staged_media = HashMap::new();
+    let mut staged_editions = HashMap::new();
+    if name.is_some() {
+        for source in &m.sources {
+            for file in &source.files {
+                let key = format!("media/{}/{file}", source.folder);
+                let staged = stage_entry(zip, &key, &library.directory)?;
+                let digest = media_digest(staged.path())?;
+                staged_media.insert(key, (staged, digest));
+            }
+        }
+        staged_editions = stage_missing_editions(library, zip, m.bibles.iter().map(|bible| bible.id.as_str()))?;
+    }
     let mut changes = Changes::new();
     let mut db = library.db()?;
     let tx = db.transaction().map_err(message)?;
@@ -271,7 +304,16 @@ fn restore_into(
     } else {
         dest
     };
-    let (portable, relocated) = restore_media(zip, &mut project, &m.sources, dest, &mut changes)?;
+    let prepare_media = |key: &str, target: &Path, changes: &mut Changes| -> Result<String> {
+        if let Some((staged, digest)) = staged_media.remove(key) {
+            changes.adopt(target, staged)?;
+            return Ok(digest);
+        }
+        let staged = changes.file(target)?;
+        extract(zip, key, &mut File::create(staged).map_err(message)?)?;
+        media_digest(staged)
+    };
+    let (portable, relocated) = restore_media(prepare_media, &mut project, &m.sources, dest, &mut changes)?;
     let mut theme_ids = HashMap::new();
     for (key, image) in &m.backgrounds {
         theme_ids.insert(key.clone(), restore_theme(&tx, image, id)?);
@@ -375,6 +417,11 @@ fn restore_into(
         }
         let target = bible_path(library, &tx, id)?
             .unwrap_or_else(|| library.bible_directory.join(format!("{id}.sqlite3")));
+        if name.is_some() {
+            let staged = staged_editions.remove(id).ok_or("Bible library changed during import. Reopen the import preview.")?;
+            changes.adopt(&target, staged)?;
+            continue;
+        }
         let staged = changes.file(&target)?;
         if staged.metadata().map_err(message)?.len() == 0 && target.is_file() {
             let source = open_bible_file(&target).map_err(message)?;

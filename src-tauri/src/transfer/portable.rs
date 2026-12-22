@@ -190,76 +190,79 @@ pub(super) fn write(
     path: &Path,
 ) -> Result<()> {
     let approved = library.saved_paths()?;
-    let db = library.db()?;
-    if workspaces::current_id(&db)? != Some(id) {
-        return Err("Workspace is unavailable.".into());
-    }
-    let name: String = db
-        .query_row("SELECT name FROM workspace WHERE id = ?1", [id], |row| {
-            row.get(0)
-        })
-        .map_err(message)?;
-    let fade = db
-        .query_row(
-            "SELECT fade FROM playback_preferences WHERE id = ?1",
-            [id],
-            |row| row.get(0),
-        )
-        .optional()
-        .map_err(message)?
-        .unwrap_or(false);
-    let kiosk_background = db
-        .query_row(
-            "SELECT name, mime, data FROM kiosk_background WHERE id = ?1",
-            [id],
-            |row| {
-                Ok(BackgroundImage {
-                    name: row.get(0)?,
-                    url: image_url(&row.get::<_, String>(1)?, &row.get::<_, Vec<u8>>(2)?),
-                })
-            },
-        )
-        .optional()
-        .map_err(message)?;
-    let mut statement = db
-        .prepare("SELECT id, name, mime, data FROM slide_backgrounds WHERE workspace_id = ?1")
-        .map_err(message)?;
-    let slide_backgrounds = statement
-        .query_map([id], |row| {
-            Ok((
-                format!("image:{}", row.get::<_, i64>(0)?),
-                BackgroundImage {
-                    name: row.get(1)?,
-                    url: image_url(&row.get::<_, String>(2)?, &row.get::<_, Vec<u8>>(3)?),
+    let (name, fade, kiosk_background, slide_backgrounds, slide_defaults, editions, default_bible) = {
+        let db = library.db()?;
+        if workspaces::current_id(&db)? != Some(id) {
+            return Err("Workspace is unavailable.".into());
+        }
+        let name: String = db
+            .query_row("SELECT name FROM workspace WHERE id = ?1", [id], |row| {
+                row.get(0)
+            })
+            .map_err(message)?;
+        let fade = db
+            .query_row(
+                "SELECT fade FROM playback_preferences WHERE id = ?1",
+                [id],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(message)?
+            .unwrap_or(false);
+        let kiosk_background = db
+            .query_row(
+                "SELECT name, mime, data FROM kiosk_background WHERE id = ?1",
+                [id],
+                |row| {
+                    Ok(BackgroundImage {
+                        name: row.get(0)?,
+                        url: image_url(&row.get::<_, String>(1)?, &row.get::<_, Vec<u8>>(2)?),
+                    })
                 },
-            ))
-        })
-        .map_err(message)?
-        .collect::<rusqlite::Result<_>>()
-        .map_err(message)?;
-    let mut statement = db
-        .prepare("SELECT kind, theme FROM slide_theme_defaults WHERE workspace_id = ?1")
-        .map_err(message)?;
-    let slide_defaults = statement
-        .query_map([id], |row| Ok((row.get(0)?, row.get(1)?)))
-        .map_err(message)?
-        .collect::<rusqlite::Result<_>>()
-        .map_err(message)?;
-    let bible_settings = bible_settings::settings(
-        bible_settings::catalog(library, &db)?,
-        &bible_settings::read_preferences(&db)?,
-    );
-    let editions = bible_settings
-        .databases
-        .into_iter()
-        .filter(|item| item.enabled)
-        .map(|item| {
-            let id = item.translation.id;
-            let path = bible_path(library, &db, &id)?
-                .ok_or("Bible translation is no longer installed.")?;
-            Ok((id, path))
-        })
-        .collect::<Result<Vec<_>>>()?;
+            )
+            .optional()
+            .map_err(message)?;
+        let mut statement = db
+            .prepare("SELECT id, name, mime, data FROM slide_backgrounds WHERE workspace_id = ?1")
+            .map_err(message)?;
+        let slide_backgrounds = statement
+            .query_map([id], |row| {
+                Ok((
+                    format!("image:{}", row.get::<_, i64>(0)?),
+                    BackgroundImage {
+                        name: row.get(1)?,
+                        url: image_url(&row.get::<_, String>(2)?, &row.get::<_, Vec<u8>>(3)?),
+                    },
+                ))
+            })
+            .map_err(message)?
+            .collect::<rusqlite::Result<_>>()
+            .map_err(message)?;
+        let mut statement = db
+            .prepare("SELECT kind, theme FROM slide_theme_defaults WHERE workspace_id = ?1")
+            .map_err(message)?;
+        let slide_defaults = statement
+            .query_map([id], |row| Ok((row.get(0)?, row.get(1)?)))
+            .map_err(message)?
+            .collect::<rusqlite::Result<_>>()
+            .map_err(message)?;
+        let bible_settings = bible_settings::settings(
+            bible_settings::catalog(library, &db)?,
+            &bible_settings::read_preferences(&db)?,
+        );
+        let editions = bible_settings
+            .databases
+            .into_iter()
+            .filter(|item| item.enabled)
+            .map(|item| {
+                let id = item.translation.id;
+                let path = bible_path(library, &db, &id)?
+                    .ok_or("Bible translation is no longer installed.")?;
+                Ok((id, path))
+            })
+            .collect::<Result<Vec<_>>>()?;
+        (name, fade, kiosk_background, slide_backgrounds, slide_defaults, editions, bible_settings.default_id)
+    };
     let files = if pack {
         pack_media(&mut project)?
     } else {
@@ -277,7 +280,7 @@ pub(super) fn write(
         slide_backgrounds,
         slide_defaults,
         bibles: editions.iter().map(|(id, _)| id.clone()).collect(),
-        default_bible: bible_settings.default_id,
+        default_bible,
     };
     index.validate()?;
     let mut pending =
@@ -505,15 +508,24 @@ pub(super) fn restore(
     mut index: Portable,
     name: &str,
 ) -> Result<()> {
+    let mut media = Vec::new();
+    if index.packed_media {
+        for key in &index.media {
+            let staged = archive::stage_entry(zip, key, &library.directory)?;
+            media.push((key, staged));
+        }
+    } else {
+        restore_links(&mut index.project)?;
+    }
+    let mut editions = archive::stage_missing_editions(library, zip, index.bibles.iter().map(String::as_str))?;
     let mut changes = Changes::new();
     let mut db = library.db()?;
     let tx = db.transaction().map_err(message)?;
     let id = workspaces::create(&tx, name)?;
     if index.packed_media {
         let dest = media_directory(library, id);
-        for key in &index.media {
-            let staged = changes.file(&dest.join(key))?;
-            archive::extract(zip, key, &mut File::create(staged).map_err(message)?)?;
+        for (key, staged) in media {
+            changes.adopt(&dest.join(key), staged)?;
         }
         for source in sources(&mut index.project)? {
             let folder = dest.join(source["path"].as_str().ok_or("Invalid media source.")?);
@@ -526,8 +538,6 @@ pub(super) fn restore(
             }
             path_string(&dest.join(key)).map(Some)
         })?;
-    } else {
-        restore_links(&mut index.project)?;
     }
     let mut themes = HashMap::new();
     for (key, image) in index.slide_backgrounds {
@@ -575,10 +585,9 @@ pub(super) fn restore(
         {
             continue;
         }
-        let mut incoming = NamedTempFile::new().map_err(message)?;
-        archive::extract(zip, &format!("bibles/{bible}.sqlite3"), &mut incoming)?;
+        let staged = editions.remove(bible).ok_or("Bible library changed during import. Reopen the import preview.")?;
         let dest = library.bible_directory.join(format!("{bible}.sqlite3"));
-        copy_edition(incoming.path(), changes.file(&dest)?, bible)?;
+        changes.adopt(&dest, staged)?;
     }
     bible_settings::BiblePreferences::write(&tx, id, index.bibles, index.default_bible)?;
     tx.execute(

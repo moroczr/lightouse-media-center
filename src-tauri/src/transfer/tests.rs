@@ -339,3 +339,40 @@ fn complete_archive_preview_rejects_non_text_library_items() {
     zip.finish().unwrap();
     assert!(matches!(portable::open(&path), Err(error) if error == "Invalid workspace slide library."));
 }
+
+#[test]
+fn packed_export_releases_database_before_opening_media() {
+    use std::{thread, time::{Duration, Instant}};
+
+    let dir = tempdir().unwrap();
+    let root = dunce::canonicalize(dir.path()).unwrap();
+    let library = Library::open(&root.join("app"), root.join("bibles")).unwrap();
+    let media = root.join("preview.mp3");
+    fs::write(&media, "Media").unwrap();
+    let mut project = empty();
+    project["playlists"] = json!([{
+        "id":"p","kind":"playlist","title":"Service","children":[
+            {"id":"m","kind":"audio","title":"Preview","path":media}
+        ]
+    }]);
+    library.db().unwrap().execute(
+        "UPDATE workspace SET name = 'Service', project = ?1 WHERE id = 1",
+        [project.to_string()],
+    ).unwrap();
+    let export = root.join("export");
+    fs::create_dir(&export).unwrap();
+    let output = export.join("test.lhworkspace");
+    let picks = library.picks().unwrap();
+    thread::scope(|scope| {
+        let writer = scope.spawn(|| portable::write(&library, project, 1, true, &output));
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while fs::read_dir(&export).unwrap().next().is_none() && Instant::now() < deadline {
+            thread::sleep(Duration::from_millis(5));
+        }
+        let copying = fs::read_dir(&export).unwrap().next().is_some();
+        let db_available = library.db.try_lock().is_ok();
+        drop(picks);
+        writer.join().unwrap().unwrap();
+        assert!(copying && db_available);
+    });
+}
