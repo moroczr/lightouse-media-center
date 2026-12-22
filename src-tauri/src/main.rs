@@ -190,6 +190,7 @@ fn main() {
             presentation::present,
             presentation::set_blackout,
             presentation::control_playback,
+            presentation::report_image_error,
             presentation::report_playback,
         ])
         .build(tauri::generate_context!());

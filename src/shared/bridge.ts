@@ -215,6 +215,7 @@ export async function listenStage(callback: (stage: Stage) => void) {
     if (event.data?.type === 'ready') {
       channel?.postMessage({ type: 'stage', stage: browserStage })
     }
+    if (event.data?.type === 'image-error') applyBrowserImageError(event.data.revision)
     if (event.data?.type === 'stage-acknowledged') applyBrowserAcknowledgement(event.data.revision)
     if (event.data?.type === 'report') {
       const { revision, playbackRevision, report } = event.data
@@ -372,6 +373,18 @@ export interface PlaybackReport {
 export async function reportPlayback(revision: number, playbackRevision: number, report: PlaybackReport) {
   if (desktop) return invoke<void>('report_playback', { revision, playbackRevision, report })
   channel?.postMessage({ type: 'report', revision, playbackRevision, report })
+}
+
+function applyBrowserImageError(revision: number) {
+  if (browserStage.revision === revision && browserStage.cue?.kind === 'image') {
+    publishBrowserStage({ ...browserStage, error: 'The image could not be displayed on Kiosk.' })
+  }
+}
+
+export async function reportImageError(revision: number) {
+  if (desktop) return invoke<void>('report_image_error', { revision })
+  if (location.hash.startsWith('#kiosk')) channel?.postMessage({ type: 'image-error', revision })
+  else applyBrowserImageError(revision)
 }
 
 export async function displays(): Promise<Display[]> {

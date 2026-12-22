@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { ImageOff, Monitor, Video } from 'lucide-react'
 import { useLanguage } from './i18n'
-import { reportPlayback } from './bridge'
+import { reportImageError, reportPlayback } from './bridge'
 import { useSlideThemes } from './SlideThemes'
 import { LiveVideoMirror, useLiveVideoSource } from './LiveVideoMirror'
 import { isBuiltInTheme, type AudienceCue, type Stage } from './model'
@@ -65,6 +65,7 @@ interface AudienceProps {
   background?: string
   output?: boolean
   mirrorVideo?: boolean
+  onMediaReady?: (revision: number) => void
 }
 
 const equalizerHeights = [38, 58, 81, 64, 92, 72, 100, 83, 60, 77, 49, 32]
@@ -85,7 +86,7 @@ function fadeGain(from: number, to: number, apply: (value: number) => void, fini
   return () => window.clearInterval(timer)
 }
 
-export function Audience({ cue, stage, background, output = false, mirrorVideo = false }: AudienceProps) {
+export function Audience({ cue, stage, background, output = false, mirrorVideo = false, onMediaReady }: AudienceProps) {
   const { t } = useLanguage()
   const media = useRef<HTMLMediaElement | null>(null)
   const gain = useRef(0)
@@ -222,6 +223,7 @@ export function Audience({ cue, stage, background, output = false, mirrorVideo =
     },
     onSeeked: (event: React.SyntheticEvent<HTMLMediaElement>) => report(event.currentTarget),
     onPause: (event: React.SyntheticEvent<HTMLMediaElement>) => report(event.currentTarget),
+    onPlaying: () => onMediaReady?.(revision),
     onEnded: (event: React.SyntheticEvent<HTMLMediaElement>) => report(event.currentTarget),
     onError: (event: React.SyntheticEvent<HTMLMediaElement>) => {
       setPreviewError(true)
@@ -238,9 +240,13 @@ export function Audience({ cue, stage, background, output = false, mirrorVideo =
       )))}
       {cue && 'text' in cue && <SlideText cue={cue} />}
       {cue?.kind === 'image' && (
-        previewError
-          ? !output && <div className="slide-empty"><ImageOff size={24} /><span>{t('Preview unavailable')}</span></div>
-          : <img className="audience-image" src={cue.url} alt={cue.title} onError={() => setPreviewError(true)} />
+        previewError || stage?.error
+          ? output ? backgroundImage : <div className="slide-empty"><ImageOff size={24} /><span>{t('Preview unavailable')}</span></div>
+          : <img className="audience-image" src={cue.url} alt={cue.title}
+              onLoad={() => onMediaReady?.(revision)} onError={() => {
+                setPreviewError(true)
+                if (output) void reportImageError(revision).catch(reason => console.error('Could not report Kiosk image failure.', reason))
+              }} />
       )}
       {cue?.kind === 'video' && (
         <>

@@ -69,6 +69,10 @@ it('records each cue at its latest showing, filters history, and replays the cho
   expect(await bridge.getKioskHistory()).toEqual([])
 
   await render(<><Studio /><Kiosk /></>)
+  const loadImage = () => act(async () => {
+    container.querySelector('.audience--output .audience-image')!.dispatchEvent(new Event('load'))
+  })
+  await loadImage()
   await act(async () => { container.querySelector<HTMLButtonElement>('#workspace-tab-history')!.click() })
   const panel = container.querySelector<HTMLElement>('#workspace-panel-history')!
   const shown = () => Array.from(panel.querySelectorAll('li'), row => [
@@ -89,6 +93,7 @@ it('records each cue at its latest showing, filters history, and replays the cho
 
   now.mockReturnValue(4000)
   await act(async () => { await bridge.present({ ...first, id: 'media-pick-2' }) })
+  await loadImage()
   now.mockReturnValue(5000)
   await act(async () => { await bridge.controlPlayback((await bridge.getStage()).revision, { kind: 'volume', volume: 0.5 }) })
   expect(shown()).toEqual([
@@ -135,6 +140,7 @@ it('records each cue at its latest showing, filters history, and replays the cho
     })
     expect((await bridge.getStage()).cue?.title).toBe(title)
     expect((await bridge.getStage()).revision).toBe(revision + 1)
+    if (query === 'image') await loadImage()
     expect(shown()).toEqual([[title, new Date(time).toISOString()]])
   }
   await act(async () => { await bridge.present(null) })
@@ -146,6 +152,9 @@ it.each(['audio', 'video'] as const)('starts %s playback again from the beginnin
   const cue = { id: kind, title: `Recorded ${kind}`, kind, url: `/${kind}.media` }
   await render(<><Studio /><Kiosk /></>)
   await act(async () => { await bridge.present(cue) })
+  await act(async () => {
+    container.querySelector(`.audience--output ${kind}`)!.dispatchEvent(new Event('playing'))
+  })
   await act(async () => {
     const { revision } = await bridge.getStage()
     await bridge.controlPlayback(revision, { kind: 'stop' })
@@ -650,4 +659,19 @@ it('retries Kiosk stage registration and acknowledges the staged cue', async () 
     vi.useRealTimers()
     await act(async () => { await bridge.present(null) })
   }
+})
+
+it('reports a failed Kiosk image and records only a successful showing', async () => {
+  const cue = { id: 'decode-test', title: 'Image test', kind: 'image', url: '/decode-test.jpg' } as const
+  await render(<><Studio /><Kiosk /></>)
+  const first = await act(async () => bridge.present(cue))
+  const image = () => container.querySelector('.audience--output .audience-image')!
+  await act(async () => { image().dispatchEvent(new Event('error')) })
+  expect(container.querySelector('.problem')?.textContent).toContain('The image could not be displayed on Kiosk.')
+  expect((await bridge.getKioskHistory()).some(entry => entry.cue.id === cue.id)).toBe(false)
+  await act(async () => { await bridge.present(cue); await bridge.reportImageError(first.revision) })
+  expect((await bridge.getStage()).error).toBeNull()
+  await act(async () => { image().dispatchEvent(new Event('load')) })
+  expect((await bridge.getKioskHistory()).some(entry => entry.cue.id === cue.id)).toBe(true)
+  await act(async () => { await bridge.present(null) })
 })

@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Audience } from '../shared/Audience'
 import { acknowledgeKioskStage, closeKiosk, desktop, recordKioskCue } from '../shared/bridge'
 import { useKioskBackground, useStage } from '../shared/presentationSubscriptions'
@@ -6,7 +6,8 @@ import { useKioskBackground, useStage } from '../shared/presentationSubscription
 export default function Kiosk() {
   const { stage, ready, error } = useStage()
   const { background } = useKioskBackground()
-  const { cue, revision, blackout } = stage
+  const { cue, revision, blackout, error: cueError } = stage
+  const [mediaRevision, setMediaRevision] = useState<number>()
   const shownRevision = useRef<number | null>(null)
 
   useEffect(() => {
@@ -27,10 +28,10 @@ export default function Kiosk() {
       shownRevision.current = null
       return
     }
-    if (shownRevision.current === revision) return
+    if (cueError || ('url' in cue && mediaRevision !== revision) || shownRevision.current === revision) return
     shownRevision.current = revision
     void recordKioskCue(cue).catch(reason => console.error('Could not record Kiosk history.', reason))
-  }, [cue, revision, blackout])
+  }, [cue, revision, blackout, mediaRevision, cueError])
 
   useEffect(() => {
     const keydown = (event: KeyboardEvent) => {
@@ -45,7 +46,7 @@ export default function Kiosk() {
   const fullscreen = desktop && location.hash === '#kiosk'
   return (
     <div className={fullscreen ? 'kiosk--fullscreen' : undefined}>
-      <Audience key={stage.revision} cue={stage.cue} stage={stage} background={background?.url} output />
+      <Audience key={stage.revision} cue={stage.cue} stage={stage} background={background?.url} output onMediaReady={setMediaRevision} />
     </div>
   )
 }

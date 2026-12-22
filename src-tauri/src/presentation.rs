@@ -624,6 +624,28 @@ pub fn control_playback(
 }
 
 #[tauri::command]
+pub fn report_image_error(
+    window: WebviewWindow,
+    app: AppHandle,
+    presentation: State<'_, Presentation>,
+    revision: u64,
+) -> CommandResult<()> {
+    if window.label() != "kiosk" {
+        return Ok(());
+    }
+    presentation.update(&app, |stage| {
+        if stage.revision != revision
+            || !matches!(stage.cue.as_ref().map(|cue| &cue.content), Some(Content::Image { .. }))
+        {
+            return Ok(false);
+        }
+        stage.error = Some("The image could not be displayed on Kiosk.".into());
+        Ok(true)
+    })?;
+    Ok(())
+}
+
+#[tauri::command]
 pub fn report_playback(
     window: WebviewWindow,
     app: AppHandle,
