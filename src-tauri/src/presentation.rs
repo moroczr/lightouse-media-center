@@ -497,8 +497,15 @@ pub fn present(
     presentation: State<'_, Presentation>,
     cue: Option<Cue>,
     expected_revision: Option<u64>,
+    workspace_id: Option<i64>,
+    library: State<'_, Library>,
 ) -> CommandResult<Stage> {
     studio_only(&window)?;
+    if let Some(id) = workspace_id {
+        if library.selected_workspace()? != Some(id) {
+            return Ok(presentation.stage()?.clone());
+        }
+    }
     presentation.update(&app, |stage| {
         if expected_revision.is_some_and(|revision| revision != stage.revision) {
             return Ok(false);

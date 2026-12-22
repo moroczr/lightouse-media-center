@@ -161,6 +161,10 @@ impl Library {
             .map_err(|_| "The local library is unavailable.".into())
     }
 
+    pub fn selected_workspace(&self) -> CommandResult<Option<i64>> {
+        workspaces::current_id(&*self.db()?)
+    }
+
     pub fn load_fade(&self) -> CommandResult<bool> {
         let fade = self
             .db()?

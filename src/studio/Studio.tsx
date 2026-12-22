@@ -1,6 +1,6 @@
 import { WorkspaceTransfer, type WorkspaceList } from './WorkspaceTransfer'
 import { invoke } from '@tauri-apps/api/core'
-import { useEffect, useEffectEvent, useMemo, useRef, useState, type CSSProperties } from 'react'
+import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import {
   AudioLines, Ban, ChevronDown, ChevronLeft, ChevronRight, CircleAlert, Columns2, FolderPlus,
   Image as ImageIcon, Keyboard, ListMusic, ListPlus,
@@ -272,6 +272,8 @@ function StudioWorkspace({ saved, workspaces, onWorkspacesChanged }: {
   const [notice, setNotice] = useState<{ text: string; error: boolean } | null>(null)
   const [transmitting, setTransmitting] = useState(false)
   const transmittingRef = useRef(false)
+  const pendingSend = useRef<AbortController | null>(null)
+  useLayoutEffect(() => () => pendingSend.current?.abort(), [])
   const saves = useRef(Promise.resolve(true))
   const displayInUse = useRef<string | null>(null)
   const displayOperation = useRef(0)
@@ -406,7 +408,7 @@ function StudioWorkspace({ saved, workspaces, onWorkspacesChanged }: {
   useEffect(() => {
     const cue = stage.cue
     if ((!themeSettings && !themeError) || cue?.kind !== 'text' || cue.theme === textTheme) return
-    void present({ ...cue, theme: textTheme }, stage.revision).catch(reason => {
+    void present({ ...cue, theme: textTheme }, stage.revision, workspaceId).catch(reason => {
       setNotice({ text: errorText(reason), error: true })
     })
   }, [stage.cue, stage.revision, textTheme, themeSettings, themeError])
@@ -514,13 +516,17 @@ function StudioWorkspace({ saved, workspaces, onWorkspacesChanged }: {
   async function transmit(loadCue: () => AudienceCue | Promise<AudienceCue>, source: SendSource, textCues: TextCue[] = [],
     automatic?: AutomaticAdvance) {
     if (transmittingRef.current) return false
+    const expectedRevision = automatic?.revision ?? stage.revision
+    const controller = new AbortController()
+    pendingSend.current = controller
+    const cancelled = () => controller.signal.aborted || automatic?.signal.aborted
     transmittingRef.current = true
     setTransmitting(true)
     try {
       const cue = await loadCue()
-      if (automatic?.signal.aborted) return false
-      const shown = await present(cue, automatic?.revision)
-      if (automatic && (shown.revision !== automatic.revision + 1 || shown.cue?.id !== cue.id)) return false
+      if (cancelled()) return false
+      const shown = await present(cue, expectedRevision, workspaceId)
+      if (cancelled() || shown.revision !== expectedRevision + 1 || shown.cue?.id !== cue.id) return false
       setListPlayback(source === 'direct' ? undefined : { playlistId: active.id, revision: shown.revision })
       setLiveTextCues(textCues)
       if (source === 'playlist') {
@@ -530,13 +536,14 @@ function StudioWorkspace({ saved, workspaces, onWorkspacesChanged }: {
       if (!kiosk) tell('Cue staged. Launch Kiosk to present it.')
       return true
     } catch (reason) {
-      if (automatic?.signal.aborted) return false
+      if (cancelled()) return false
       if (automatic) setAutoPlay(false)
       tell(errorText(reason), true)
       return false
     } finally {
+      pendingSend.current = null
       transmittingRef.current = false
-      setTransmitting(false)
+      if (!controller.signal.aborted) setTransmitting(false)
     }
   }
 
@@ -579,7 +586,7 @@ function StudioWorkspace({ saved, workspaces, onWorkspacesChanged }: {
   function showAdjacentTextSlide(direction: -1 | 1) {
     if (liveTextIndex < 0 || transmittingRef.current) return
     const cue = liveTextCues[liveTextIndex + direction]
-    if (cue) void updateStage(present({ ...cue, theme: textTheme }, stage.revision))
+    if (cue) void updateStage(present({ ...cue, theme: textTheme }, stage.revision, workspaceId))
   }
 
   function goLive() {
@@ -615,7 +622,7 @@ function StudioWorkspace({ saved, workspaces, onWorkspacesChanged }: {
       title: verseLabel(verse),
       reference: { translation: cue.reference.translation, book: verse.book.id, chapter: verse.chapter, verse: verse.verse },
     }, verse)
-    void updateStage(present(updated, stage.revision))
+    void updateStage(present(updated, stage.revision, workspaceId))
   }
 
   async function toggleKiosk() {
@@ -767,7 +774,7 @@ function StudioWorkspace({ saved, workspaces, onWorkspacesChanged }: {
     const shown = stage.cue
     if (item.kind === 'scripture' && existing.kind === 'scripture' && shown?.kind === 'scripture'
       && shown.id === item.id && item.theme !== existing.theme) {
-      void updateStage(present({ ...shown, theme: item.theme }, stage.revision))
+      void updateStage(present({ ...shown, theme: item.theme }, stage.revision, workspaceId))
     }
     finishCueEdit(item.kind)
   }

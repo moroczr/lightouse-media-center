@@ -276,8 +276,8 @@ export async function listenKioskHistory(callback: (entries: KioskHistoryEntry[]
   }
 }
 
-export function present(cue: AudienceCue | null, expectedRevision?: number): Promise<Stage> {
-  if (desktop) return invoke('present', { cue, expectedRevision })
+export function present(cue: AudienceCue | null, expectedRevision?: number, workspaceId?: number): Promise<Stage> {
+  if (desktop) return invoke('present', { cue, expectedRevision, workspaceId })
   if (expectedRevision !== undefined && browserStage.revision !== expectedRevision) return Promise.resolve(browserStage)
   const next = {
     ...emptyStage,
