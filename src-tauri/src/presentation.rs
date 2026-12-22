@@ -508,8 +508,8 @@ pub fn record_kiosk_cue(
         history.remove(index);
     }
     let index = history.partition_point(|item| item.shown_at > entry.shown_at);
-    history.insert(index, entry);
-    app.emit_to("studio", "kiosk-history-updated", &*history)
+    history.insert(index, entry.clone());
+    app.emit_to("studio", "kiosk-history-updated", &entry)
         .map_err(message)
 }
 

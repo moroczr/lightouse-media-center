@@ -1,6 +1,6 @@
 import { WorkspaceTransfer, type WorkspaceList } from './WorkspaceTransfer'
 import { invoke } from '@tauri-apps/api/core'
-import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
+import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import {
   AudioLines, Ban, ChevronDown, ChevronLeft, ChevronRight, CircleAlert, Columns2, FolderPlus,
   Image as ImageIcon, Keyboard, ListMusic, ListPlus,
@@ -621,6 +621,12 @@ function StudioWorkspace({ saved, workspaces, closeRequests, onWorkspacesChanged
       if (!controller.signal.aborted) setTransmitting(false)
     }
   }
+
+  const replay = useRef<(cue: AudienceCue) => void>(() => {})
+  useLayoutEffect(() => {
+    replay.current = cue => void transmit(() => cue, 'direct')
+  })
+  const replayHistoryCue = useCallback((cue: AudienceCue) => replay.current(cue), [])
 
   const liveIndex = sequence.findIndex(item => item.id === currentCueId)
   const following = liveIndex >= 0 ? sequence[liveIndex + 1] : undefined
@@ -1329,7 +1335,7 @@ function StudioWorkspace({ saved, workspaces, closeRequests, onWorkspacesChanged
                 )}
               </section>
               <section {...toolPanelProps('history')} className="tool-panel library-panel">
-                <KioskHistory active={visibleTool === 'history'} busy={transmitting} onReplay={cue => void transmit(() => cue, 'direct')} />
+                <KioskHistory active={visibleTool === 'history'} busy={transmitting} onReplay={replayHistoryCue} />
               </section>
             </div>
           </div>

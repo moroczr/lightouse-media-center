@@ -712,3 +712,25 @@ it('keeps the original autoplay deadline when the displayed text theme changes',
     await act(async () => { await bridge.present(null) })
   }
 })
+
+it('merges history updates with a late snapshot and leaves hidden results unmounted', async () => {
+  const snapshot = deferred<Awaited<ReturnType<typeof bridge.getKioskHistory>>>()
+  vi.spyOn(bridge, 'getKioskHistory').mockReturnValue(snapshot.promise)
+  let update!: Parameters<typeof bridge.listenKioskHistory>[0]
+  vi.spyOn(bridge, 'listenKioskHistory').mockImplementation(async receive => {
+    update = receive
+    return () => {}
+  })
+  await render(<Studio />)
+  const newest = { id: 'newest', cue: slide('New history item'), shownAt: 3000 }
+  await act(async () => update([newest]))
+  await act(async () => snapshot.resolve([
+    { ...newest, shownAt: 1000 },
+    { id: 'older', cue: slide('Previous history item'), shownAt: 2000 },
+  ]))
+  const panel = container.querySelector('#workspace-panel-history')!
+  expect(panel.querySelectorAll('li')).toHaveLength(0)
+  await act(async () => container.querySelector<HTMLButtonElement>('#workspace-tab-history')!.click())
+  expect([...panel.querySelectorAll('li strong')].map(row => row.textContent))
+    .toEqual(['New history item', 'Previous history item'])
+})

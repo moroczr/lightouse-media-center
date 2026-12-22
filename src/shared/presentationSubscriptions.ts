@@ -1,15 +1,18 @@
 import { useEffect, useState } from 'react'
-import { getKioskHistory, getStage, listenKioskHistory, listenStage, listenKioskBackground, loadKioskBackground } from './bridge'
+import { getKioskHistory, getStage, listenKioskHistory, listenStage, listenKioskBackground, loadKioskBackground, mergeKioskHistory } from './bridge'
 import { emptyStage, type BackgroundImage, type KioskHistoryEntry, type Stage } from './model'
 
 function useSubscribedValue<T>(
   initial: T, listen: (receive: (value: T) => void) => Promise<() => void>, load: () => Promise<T>,
+  merge?: (snapshot: T, update: T) => T,
 ) {
   const [state, setState] = useState({ value: initial, error: '', ready: false })
 
   useEffect(() => {
     let active = true
     let receivedEvent = false
+    let loaded = false
+    let buffered: T | undefined
     let unlisten: (() => void) | undefined
     let retry: number | undefined
     let delay = 250
@@ -28,8 +31,9 @@ function useSubscribedValue<T>(
           const listener = await listen(value => {
             if (!active) return
             receivedEvent = true
-            window.clearTimeout(retry)
-            setState({ value, error: '', ready: true })
+            if (merge && !loaded) buffered = buffered === undefined ? value : merge(buffered, value)
+            if (!merge) window.clearTimeout(retry)
+            setState(current => ({ value: merge ? merge(current.value, value) : value, error: '', ready: true }))
           })
           if (!active) {
             await disconnect(listener)
@@ -37,11 +41,16 @@ function useSubscribedValue<T>(
           }
           unlisten = listener
         }
-        if (receivedEvent) return
+        if (!merge && receivedEvent) return
         const value = await load()
-        if (active && !receivedEvent) setState({ value, error: '', ready: true })
+        if (active && (merge || !receivedEvent)) {
+          const snapshot = merge && buffered !== undefined ? merge(value, buffered) : value
+          buffered = undefined
+          loaded = true
+          setState({ value: snapshot, error: '', ready: true })
+        }
       } catch (reason) {
-        if (!active || (unlisten && receivedEvent)) return
+        if (!active || (unlisten && receivedEvent && !merge)) return
         const error = reason instanceof Error ? reason.message : String(reason)
         setState(current => ({ ...current, error }))
         retry = window.setTimeout(() => void connect(), delay)
@@ -55,7 +64,7 @@ function useSubscribedValue<T>(
       window.clearTimeout(retry)
       void disconnect(unlisten)
     }
-  }, [listen, load])
+  }, [listen, load, merge])
 
   return state
 }
@@ -71,5 +80,5 @@ export function useKioskBackground() {
 }
 
 export function useKioskHistory() {
-  return useSubscribedValue<KioskHistoryEntry[]>([], listenKioskHistory, getKioskHistory)
+  return useSubscribedValue<KioskHistoryEntry[]>([], listenKioskHistory, getKioskHistory, mergeKioskHistory)
 }

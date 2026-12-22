@@ -270,13 +270,20 @@ export async function getKioskHistory(): Promise<KioskHistoryEntry[]> {
   return desktop ? invoke('get_kiosk_history') : browserKioskHistory
 }
 
+export function mergeKioskHistory(history: KioskHistoryEntry[], updates: KioskHistoryEntry[]) {
+  const merged = new Map(updates.map(entry => [entry.id, entry]))
+  for (const entry of history) {
+    const update = merged.get(entry.id)
+    if (!update || update.shownAt < entry.shownAt) merged.set(entry.id, entry)
+  }
+  return [...merged.values()].sort((a, b) => b.shownAt - a.shownAt)
+}
+
 export async function listenKioskHistory(callback: (entries: KioskHistoryEntry[]) => void) {
-  if (desktop) return listen<KioskHistoryEntry[]>(kioskHistoryEvent, event => callback(event.payload))
+  if (desktop) return listen<KioskHistoryEntry>(kioskHistoryEvent, event => callback([event.payload]))
   function record(entry: KioskHistoryEntry) {
-    if (browserKioskHistory.some(item => item.id === entry.id && item.shownAt > entry.shownAt)) return
-    browserKioskHistory = [entry, ...browserKioskHistory.filter(item => item.id !== entry.id)]
-      .sort((a, b) => b.shownAt - a.shownAt)
-    callback(browserKioskHistory)
+    browserKioskHistory = mergeKioskHistory(browserKioskHistory, [entry])
+    callback([entry])
   }
   const local = (event: Event) => record((event as CustomEvent<KioskHistoryEntry>).detail)
   const remote = (event: MessageEvent) => {
