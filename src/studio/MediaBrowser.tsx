@@ -96,12 +96,17 @@ export function MediaBrowser({ sources, filter, onFilterChange, view, onViewChan
   const [picking, setPicking] = useState(false)
   const [pickerError, setPickerError] = useState('')
   const searchInput = useRef<HTMLInputElement>(null)
-  const [catalog, setCatalog] = useState<{ sources: Source[]; libraries: LibraryCatalog[]; unavailable: string[] }>()
+  const [catalog, setCatalog] = useState<{
+    sources: Source[]; folder: string; recursive: boolean; done: number
+    libraries: LibraryCatalog[]; unavailable: string[]
+  }>()
+  const recentScans = useRef(new Map<string, { expires: number; library: LibraryCatalog }>())
   const source = location?.kind === 'source' ? sources.find(source => source.id === location.id) : undefined
   const folder = location?.kind === 'source' && source ? location.folder : ''
   const openedFile = location?.kind === 'file' ? location.file : undefined
   const atRoot = !source && !openedFile
-  const scanAllSources = atRoot && (!!query.trim() || filter !== 'all')
+  const recursive = !!query.trim() || filter !== 'all'
+  const scanAllSources = atRoot && recursive
   const scanSources = useMemo(() => {
     if (source) return [source]
     return scanAllSources ? sources : []
@@ -116,24 +121,41 @@ export function MediaBrowser({ sources, filter, onFilterChange, view, onViewChan
   }, [location, source])
 
   useEffect(() => {
-    if (!scanSources.length) return
-    let active = true
-    void Promise.allSettled(scanSources.map(source => listMedia(source))).then(results => {
-      if (!active) return
-      const libraries: LibraryCatalog[] = []
-      const unavailable: string[] = []
-      results.forEach((result, index) => {
-        const source = scanSources[index]
-        if (result.status === 'fulfilled') libraries.push(buildCatalog(source, result.value))
-        else unavailable.push(source.name)
-      })
-      setCatalog({ sources: scanSources, libraries, unavailable })
-    })
-    return () => { active = false }
-  }, [scanSources])
+    if (!active || !scanSources.length) return
+    let current = true
+    let nextSource = 0
+    const initial = { sources: scanSources, folder, recursive, done: 0, libraries: [], unavailable: [] }
+    setCatalog(initial)
 
-  const current = catalog?.sources === scanSources ? catalog : undefined
-  const loading = scanSources.length > 0 && !current
+    async function scan() {
+      while (current && nextSource < scanSources.length) {
+        const source = scanSources[nextSource++]
+        const key = JSON.stringify([source.id, source.path, folder, recursive])
+        const cached = recentScans.current.get(key)
+        try {
+          const library = cached && cached.expires > Date.now() ? cached.library
+            : buildCatalog(source, await listMedia(source, { folder, recursive }))
+          if (!current) return
+          recentScans.current.set(key, { expires: Date.now() + 30_000, library })
+          while (recentScans.current.size > 12) recentScans.current.delete(recentScans.current.keys().next().value!)
+          setCatalog(previous => previous && {
+            ...previous, done: previous.done + 1, libraries: [...previous.libraries, library],
+          })
+        } catch {
+          if (!current) return
+          setCatalog(previous => previous && {
+            ...previous, done: previous.done + 1, unavailable: [...previous.unavailable, source.name],
+          })
+        }
+      }
+    }
+
+    for (let worker = 0; worker < Math.min(3, scanSources.length); worker++) void scan()
+    return () => { current = false }
+  }, [active, scanSources, folder, recursive])
+
+  const current = catalog?.sources === scanSources && catalog.folder === folder && catalog.recursive === recursive ? catalog : undefined
+  const loading = scanSources.length > (current?.done ?? 0)
   const shown = useMemo(() => {
     const search = query.trim().toLocaleLowerCase()
     const matches = (value: string) => value.toLocaleLowerCase().includes(search)

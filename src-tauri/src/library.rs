@@ -2,11 +2,11 @@ use base64::{engine::general_purpose::STANDARD as BASE64, Engine};
 use rusqlite::{params, Connection, OpenFlags, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs;
 use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard};
 use tauri::{AppHandle, Emitter, Manager, State, WebviewWindow};
 use tauri_plugin_dialog::DialogExt;
 
@@ -34,12 +34,14 @@ pub struct Library {
     bible_directory: PathBuf,
     directory: PathBuf,
     picks: Mutex<Picks>,
+    saved_paths: Mutex<Option<(i64, Arc<Picks>)>>,
 }
 
 #[derive(Default)]
 struct Picks {
     folders: HashSet<PathBuf>,
     files: HashSet<PathBuf>,
+    retained: HashMap<String, BTreeMap<String, String>>,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -127,6 +129,7 @@ impl Library {
             bible_directory,
             directory: directory.to_owned(),
             picks: Mutex::new(Picks::default()),
+            saved_paths: Mutex::new(None),
         })
     }
 
@@ -255,8 +258,37 @@ impl Library {
         Ok(())
     }
 
-    fn saved_paths(&self) -> CommandResult<Picks> {
-        self.project()?.as_ref().map(Self::project_paths).transpose().map(Option::unwrap_or_default)
+    fn save_workspace_project(&self, workspace_id: i64, project: &Value) -> CommandResult<()> {
+        let json = serde_json::to_string(project).map_err(message)?;
+        let db = self.db()?;
+        let updated = db.execute(
+                "UPDATE workspace SET project = ?1 WHERE id = ?2 AND name IS NOT NULL
+                 AND id = (SELECT workspace_id FROM workspace_selection)",
+                params![json, workspace_id],
+            )
+            .map_err(message)?;
+        if updated == 0 {
+            return Err("Workspace is unavailable.".into());
+        }
+        *self.saved_paths.lock().map_err(message)? = None;
+        Ok(())
+    }
+
+    fn saved_paths(&self) -> CommandResult<Arc<Picks>> {
+        let db = self.db()?;
+        let Some(id) = workspaces::current_id(&db)? else {
+            return Ok(Arc::new(Picks::default()));
+        };
+        let mut cache = self.saved_paths.lock().map_err(message)?;
+        if let Some((cached_id, paths)) = cache.as_ref() {
+            if *cached_id == id {
+                return Ok(Arc::clone(paths));
+            }
+        }
+        let json: String = db.query_row("SELECT project FROM workspace WHERE id = ?1", [id], |row| row.get(0)).map_err(message)?;
+        let paths = Arc::new(Self::project_paths(&serde_json::from_str(&json).map_err(message)?)?);
+        *cache = Some((id, Arc::clone(&paths)));
+        Ok(paths)
     }
 
     fn project_paths(project: &Value) -> CommandResult<Picks> {
@@ -270,11 +302,11 @@ impl Library {
             );
         }
         for source in project["sources"].as_array().into_iter().flatten() {
-            paths.files.extend(
-                transfer::retained_media(source)?
-                    .into_values()
-                    .map(PathBuf::from),
-            );
+            let retained = transfer::retained_media(source)?;
+            if let Some(root) = source["path"].as_str().filter(|_| !retained.is_empty()) {
+                paths.files.extend(retained.values().map(PathBuf::from));
+                paths.retained.insert(root.to_owned(), retained);
+            }
         }
         if let Some(playlists) = project["playlists"].as_array() {
             collect_media(playlists, &mut paths.files);
@@ -329,19 +361,7 @@ pub fn save_project(
     if project["version"] != 1 || !project["playlists"].is_array() {
         return Err("Invalid workspace format.".into());
     }
-    let json = serde_json::to_string(&project).map_err(message)?;
-    let updated = library
-        .db()?
-        .execute(
-            "UPDATE workspace SET project = ?1 WHERE id = ?2 AND name IS NOT NULL
-             AND id = (SELECT workspace_id FROM workspace_selection)",
-            params![json, workspace_id],
-        )
-        .map_err(message)?;
-    if updated == 0 {
-        return Err("Workspace is unavailable.".into());
-    }
-    Ok(())
+    library.save_workspace_project(workspace_id, &project)
 }
 
 fn valid_translation_id(id: &str) -> bool {
@@ -679,39 +699,68 @@ pub async fn pick_media(
 #[tauri::command]
 pub async fn list_media(
     window: WebviewWindow,
-    library: State<'_, Library>,
+    app: AppHandle,
     path: String,
+    folder: Option<String>,
+    recursive: Option<bool>,
 ) -> CommandResult<Vec<MediaEntry>> {
     studio_only(&window)?;
-    let folder = dunce::canonicalize(&path).map_err(|_| "The media source is unavailable.")?;
-    let approved = library.picks()?.folders.contains(&folder)
-        || library.saved_paths()?.folders.contains(&folder);
-    if !approved {
+    tauri::async_runtime::spawn_blocking(move || {
+        list_media_entries(&app.state::<Library>(), &path, folder.as_deref().unwrap_or(""), recursive.unwrap_or(true))
+    }).await.map_err(message)?
+}
+
+fn list_media_entries(library: &Library, path: &str, folder: &str, recursive: bool) -> CommandResult<Vec<MediaEntry>> {
+    let source = dunce::canonicalize(path).map_err(|_| "The media source is unavailable.")?;
+    let saved = library.saved_paths()?;
+    if !saved.folders.contains(&source) && !library.picks()?.folders.contains(&source) {
         return Err("Add this folder as a media source first.".into());
     }
-    let mut entries = Vec::new();
-    let mut files = scan_media_tree(&folder, false, |directory| {
-        if let Ok(relative_path) = relative_path(directory, &folder) {
-            entries.push(MediaEntry::Folder {
-                kind: "folder",
-                relative_path,
-            });
-        }
-    })?;
-    if let Some(project) = library.project()? {
-        if let Some(src) = project["sources"]
-            .as_array()
-            .and_then(|sources| sources.iter().find(|source| source["path"] == path))
-        {
-            for (relative, original) in transfer::retained_media(src)? {
-                if let Some(mut item) = media_file(Path::new(&original)) {
-                    item.relative_path = Some(relative);
-                    files.push(item);
-                }
+    let mut directory = source.clone();
+    if !folder.is_empty() {
+        for component in folder.split('/') {
+            let mut parts = Path::new(component).components();
+            match (parts.next(), parts.next()) {
+                (Some(std::path::Component::Normal(name)), None) if name == component => directory.push(name),
+                _ => return Err("Invalid media folder.".into()),
             }
         }
     }
-    entries.extend(files.into_iter().map(MediaEntry::File));
+
+    let mut entries = Vec::new();
+    let mut retained_files = Vec::new();
+    if let Some(retained) = saved.retained.get(path) {
+        for (relative, original) in retained {
+            let scoped = if folder.is_empty() { Some(relative.as_str()) }
+                else { relative.strip_prefix(folder).and_then(|path| path.strip_prefix('/')) };
+            let Some(scoped) = scoped else { continue };
+            if !recursive {
+                if let Some((child, _)) = scoped.split_once('/') {
+                    let relative_path = if folder.is_empty() { child.to_owned() } else { format!("{folder}/{child}") };
+                    entries.push(MediaEntry::Folder { kind: "folder", relative_path });
+                    continue;
+                }
+            }
+            if let Some(mut item) = media_file(Path::new(original)) {
+                item.relative_path = Some(relative.clone());
+                retained_files.push(item);
+            }
+        }
+    }
+    match dunce::canonicalize(&directory) {
+        Ok(resolved) if resolved.starts_with(&source) => {
+            let files = scan_media_directory(&source, &directory, recursive, false, |directory| {
+                if let Ok(relative_path) = relative_path(directory, &source) {
+                    entries.push(MediaEntry::Folder { kind: "folder", relative_path });
+                }
+            })?;
+            entries.extend(files.into_iter().map(MediaEntry::File));
+        }
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound
+            && (!entries.is_empty() || !retained_files.is_empty()) => {}
+        _ => return Err("The media folder is unavailable.".into()),
+    }
+    entries.extend(retained_files.into_iter().map(MediaEntry::File));
     Ok(entries)
 }
 
@@ -735,14 +784,24 @@ fn scan_media_for_export(folder: &Path) -> CommandResult<Vec<MediaFile>> {
 fn scan_media_tree(
     folder: &Path,
     strict: bool,
+    on_directory: impl FnMut(&Path),
+) -> CommandResult<Vec<MediaFile>> {
+    scan_media_directory(folder, folder, true, strict, on_directory)
+}
+
+fn scan_media_directory(
+    folder: &Path,
+    start: &Path,
+    recursive: bool,
+    strict: bool,
     mut on_directory: impl FnMut(&Path),
 ) -> CommandResult<Vec<MediaFile>> {
     let mut files = Vec::new();
-    let mut pending = vec![folder.to_owned()];
+    let mut pending = vec![start.to_owned()];
     while let Some(directory) = pending.pop() {
         let entries = match fs::read_dir(&directory) {
             Ok(entries) => entries,
-            Err(error) if strict || directory == folder => {
+            Err(error) if strict || directory == start => {
                 return Err(format!("Could not read media folder {}: {error}", directory.display()));
             }
             Err(_) => continue,
@@ -761,7 +820,7 @@ fn scan_media_tree(
             if kind.is_dir() {
                 let path = entry.path();
                 on_directory(&path);
-                pending.push(path);
+                if recursive { pending.push(path); }
             } else if kind.is_file() {
                 let path = entry.path();
                 if let Some(mut item) = media_file(&path) {
@@ -871,4 +930,29 @@ fn export_reports_an_unreadable_subfolder_and_browsing_keeps_readable_files() {
     assert!(matches!(strict, Err(error) if error.contains("unreadable")));
     assert_eq!(browse.unwrap().len(), 1);
     assert_eq!(scan_media_for_export(dir.path()).unwrap().len(), 2);
+}
+
+#[cfg(test)]
+#[test]
+fn media_browsing_scans_one_level_and_source_saves_invalidate_approved_paths() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dunce::canonicalize(dir.path()).unwrap();
+    let app = Library::open(&root.join("app"), root.join("bibles")).unwrap();
+    let source = root.join("source");
+    fs::create_dir_all(source.join("child")).unwrap();
+    fs::write(source.join("child/clip.mp4"), b"clip").unwrap();
+    app.db().unwrap().execute("UPDATE workspace SET name = 'Test' WHERE id = 1", []).unwrap();
+    let project = serde_json::json!({"sources":[{"path":source}],"playlists":[]});
+    app.save_workspace_project(1, &project).unwrap();
+
+    let paths = app.saved_paths().unwrap();
+    assert!(Arc::ptr_eq(&paths, &app.saved_paths().unwrap()));
+    let source = path_string(&source).unwrap();
+    let direct = list_media_entries(&app, &source, "", false).unwrap();
+    assert!(matches!(direct.as_slice(), [MediaEntry::Folder { relative_path, .. }] if relative_path == "child"));
+    let nested = list_media_entries(&app, &source, "child", false).unwrap();
+    assert!(matches!(nested.as_slice(), [MediaEntry::File(file)] if file.name == "clip.mp4"));
+    app.save_workspace_project(1, &serde_json::json!({"sources":[],"playlists":[]})).unwrap();
+    assert!(!Arc::ptr_eq(&paths, &app.saved_paths().unwrap()));
+    assert!(list_media_entries(&app, &source, "", false).is_err());
 }

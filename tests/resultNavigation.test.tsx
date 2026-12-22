@@ -547,7 +547,13 @@ it('browses immediate media folder contents and searches the active subtree', as
   await press('ArrowDown')
   await press('Enter')
   expect(add).toHaveBeenCalledExactlyOnceWith(expect.objectContaining(closing))
-  expect(scan).toHaveBeenCalledExactlyOnceWith(source)
+  expect(scan.mock.calls.map(([, scope]) => scope)).toEqual([
+    { folder: '', recursive: false },
+    { folder: 'Services', recursive: false },
+    { folder: 'Services/Empty', recursive: false },
+    { folder: 'Services', recursive: true },
+    { folder: 'Services/Evening', recursive: false },
+  ])
 
   await navigateBack('Music')
   expect(names()).toEqual(['Services', 'Services-old', 'Opening.mp3'])
@@ -608,4 +614,24 @@ it.each([
     })
   }
   expect(container.querySelector('.verse-result strong')?.textContent).toBe('Romans 10:9')
+})
+
+it('shows matches from a responsive media library while another scan is waiting', async () => {
+  const sources = [source, { id: 'slow', name: 'Slow drive', path: '/slow' }]
+  let finishSlow!: (files: MediaFile[]) => void
+  vi.spyOn(bridge, 'listMedia').mockImplementation(async library => library === source
+    ? [file]
+    : new Promise(resolve => { finishSlow = resolve }))
+  await render(<MediaBrowser sources={sources} filter="all" onFilterChange={vi.fn()}
+    view="list" onViewChange={vi.fn()} busy={false} />)
+  const search = container.querySelector<HTMLInputElement>('input[type=search]')!
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(search, 'morning')
+    search.dispatchEvent(new Event('input', { bubbles: true }))
+  })
+  const results = container.querySelector('.media-results')!
+  expect(results.getAttribute('aria-busy')).toBe('true')
+  expect(results.textContent).toContain(file.name)
+  await act(async () => finishSlow([]))
+  expect(results.getAttribute('aria-busy')).toBe('false')
 })

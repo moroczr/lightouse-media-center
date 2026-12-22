@@ -568,8 +568,8 @@ export async function pickFolder(title: Message = 'Add a media source') {
   return { id, name, path: id }
 }
 
-export async function listMedia(source: Source): Promise<MediaEntry[]> {
-  if (desktop) return invoke<MediaEntry[]>('list_media', { path: source.path })
+export async function listMedia(source: Source, scope: { folder: string; recursive: boolean }): Promise<MediaEntry[]> {
+  if (desktop) return invoke<MediaEntry[]>('list_media', { path: source.path, ...scope })
   const folders = Array.from(browserFolders.get(source.path) ?? [], relativePath => ({
     kind: 'folder' as const, relativePath,
   }))
