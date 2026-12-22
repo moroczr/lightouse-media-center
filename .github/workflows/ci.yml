@@ -124,7 +124,7 @@ jobs:
           hdiutil verify "$dmg"
 
       - name: Run native Rust tests
-        run: cargo test --release --locked --manifest-path src-tauri/Cargo.toml -- --include-ignored
+        run: cargo test --release --locked --manifest-path src-tauri/Cargo.toml
       - uses: actions/setup-python@v5
         if: runner.os == 'Windows'
         with:

@@ -312,6 +312,17 @@ async fn install_edition(
             });
         }
     }
+    finish_download(library, edition, temporary, received, digest)
+}
+
+fn finish_download(
+    library: &Library,
+    edition: &CatalogEdition,
+    temporary: tempfile::NamedTempFile,
+    received: u64,
+    digest: Sha256,
+) -> CommandResult<BibleSettings> {
+    let id = edition.id.as_str();
     if received != edition.bytes
         || !format!("{:x}", digest.finalize()).eq_ignore_ascii_case(&edition.sha256)
     {
@@ -327,8 +338,10 @@ async fn install_edition(
         .iter()
         .any(|item| item.translation.id.eq_ignore_ascii_case(id))
     {
+        let directory = temporary.path().parent().ok_or("Invalid translation directory.")?;
+        let path = directory.join(format!("{id}.sqlite3"));
         temporary
-            .persist_noclobber(directory.join(format!("{id}.sqlite3")))
+            .persist_noclobber(path)
             .map_err(message)?;
     }
     Ok(settings(catalog(library, &db)?, &read_preferences(&db)?))
@@ -388,6 +401,43 @@ mod tests {
             edition("hu", "hu/hu.sqlite3"),
         ]))
         .is_err());
+    }
+
+    #[test]
+    fn validates_installs_and_reopens_a_local_download_fixture() {
+        let directory = tempfile::tempdir().unwrap();
+        let shared = directory.path().join("shared");
+        let app = directory.path().join("app");
+        let library = Library::open(&app, shared.clone()).unwrap();
+        let fixture = directory.path().join("fixture.sqlite3");
+        let db = rusqlite::Connection::open(&fixture).unwrap();
+        db.execute_batch(super::super::BIBLE_SCHEMA).unwrap();
+        db.execute_batch(
+            "INSERT INTO translations VALUES('FIXTURE','Fixture edition');
+             INSERT INTO books VALUES('FIXTURE','GEN','Genesis',1,0);
+             INSERT INTO verses VALUES('FIXTURE','GEN',1,1,'A fixture verse');",
+        ).unwrap();
+        drop(db);
+        let bytes = std::fs::read(fixture).unwrap();
+        let edition = CatalogEdition {
+            id: "FIXTURE".into(), name: "Fixture edition".into(), language: "en".into(),
+            collection: None, source: None, provenance: None, books: 1, verses: 1,
+            bytes: bytes.len() as u64, path: "en/FIXTURE.sqlite3".into(),
+            sha256: format!("{:x}", Sha256::digest(&bytes)),
+        };
+        let destination = shared_subfolder(&shared, "en").unwrap();
+        let mut temporary = tempfile::NamedTempFile::new_in(&destination).unwrap();
+        temporary.write_all(&bytes).unwrap();
+        let mut digest = Sha256::new();
+        digest.update(&bytes);
+        let installed = finish_download(&library, &edition, temporary, edition.bytes, digest).unwrap();
+        assert_eq!(installed.default_id.as_deref(), Some("FIXTURE"));
+        assert!(destination.join("FIXTURE.sqlite3").is_file());
+        drop(library);
+
+        let library = Library::open(&app, shared).unwrap();
+        let db = library.open_bible("FIXTURE").unwrap();
+        assert_eq!(super::super::read_books(&db, "FIXTURE").unwrap()[0].id, "GEN");
     }
 
     #[test]

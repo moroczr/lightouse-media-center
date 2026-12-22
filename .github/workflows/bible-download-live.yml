@@ -1,0 +1,26 @@
+name: Live Bible download check
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '20 6 * * 1'
+
+permissions:
+  contents: read
+
+jobs:
+  download:
+    name: Download a catalog edition and reopen it offline
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: rustup update stable
+      - run: rustup default stable
+      - run: npm ci
+      - run: npm run build
+      - run: cargo test --release --locked --manifest-path src-tauri/Cargo.toml installs_an_edition_from_github_and_reopens_it_offline -- --ignored
