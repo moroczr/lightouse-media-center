@@ -14,7 +14,7 @@ import { useKioskBackground, useStage } from '../shared/presentationSubscription
 import { useSlideThemes } from '../shared/SlideThemes'
 import {
   bible, closeKiosk, desktop, displays, isKioskOpen, listenKioskClosed, listenStudioCloseRequested, loadProject, openKiosk, pickFolder,
-  controlPlayback, present, resolveCue, saveProject, setBlackout, slideSettings,
+  controlPlayback, present, resolveCue, saveProject, setBlackout, slideSettings, updateLiveTheme,
 } from '../shared/bridge'
 import {
   builtInSlideDefaults, copyLibraryTextSlide, findCueAncestors, flatten, hasPlayback, mediaCue, normalizeTextSlideFolder, starterProject, textSlideCues, updateGroup,
@@ -482,7 +482,7 @@ function StudioWorkspace({ saved, workspaces, closeRequests, onWorkspacesChanged
   useEffect(() => {
     const cue = stage.cue
     if ((!themeSettings && !themeError) || cue?.kind !== 'text' || cue.theme === textTheme) return
-    void present({ ...cue, theme: textTheme }, stage.revision, workspaceId).catch(reason => {
+    void updateLiveTheme(stage.revision, textTheme, workspaceId).catch(reason => {
       setNotice({ text: errorText(reason), error: true })
     })
   }, [stage.cue, stage.revision, textTheme, themeSettings, themeError])
@@ -601,7 +601,7 @@ function StudioWorkspace({ saved, workspaces, closeRequests, onWorkspacesChanged
       const cue = await loadCue()
       if (cancelled()) return false
       const shown = await present(cue, expectedRevision, workspaceId)
-      if (cancelled() || shown.revision !== expectedRevision + 1 || shown.cue?.id !== cue.id) return false
+      if (controller.signal.aborted || shown.revision !== expectedRevision + 1 || shown.cue?.id !== cue.id) return false
       setListPlayback(source === 'direct' ? undefined : { playlistId: active.id, revision: shown.revision })
       setLiveTextCues(textCues)
       if (source === 'playlist') {
@@ -849,7 +849,7 @@ function StudioWorkspace({ saved, workspaces, closeRequests, onWorkspacesChanged
     const shown = stage.cue
     if (item.kind === 'scripture' && existing.kind === 'scripture' && shown?.kind === 'scripture'
       && shown.id === item.id && item.theme !== existing.theme) {
-      void updateStage(present({ ...shown, theme: item.theme }, stage.revision, workspaceId))
+      void updateStage(updateLiveTheme(stage.revision, item.theme, workspaceId))
     }
     finishCueEdit(item.kind)
   }

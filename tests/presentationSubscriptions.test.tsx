@@ -675,3 +675,40 @@ it('reports a failed Kiosk image and records only a successful showing', async (
   expect((await bridge.getKioskHistory()).some(entry => entry.cue.id === cue.id)).toBe(true)
   await act(async () => { await bridge.present(null) })
 })
+
+it('keeps the original autoplay deadline when the displayed text theme changes', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  try {
+    let refresh = () => {}
+    vi.spyOn(bridge, 'isKioskOpen').mockResolvedValue(true)
+    vi.spyOn(bridge.slideSettings, 'listen').mockImplementation(async callback => {
+      refresh = callback
+      return () => {}
+    })
+    const loadThemes = vi.spyOn(bridge.slideSettings, 'load').mockResolvedValue({
+      backgrounds: [], defaultThemes: builtInSlideDefaults,
+    })
+    vi.spyOn(bridge, 'loadProject').mockResolvedValue({
+      version: 1, displayId: null, sources: [], textLibrary: [], slideLibraries: [],
+      playlists: [{ id: 'list', kind: 'playlist', title: 'Service', children: [
+        { id: 'set', kind: 'text', title: 'Set', entries: [{ id: 'one', text: 'One' }, { id: 'two', text: 'Two' }] },
+      ] }],
+    })
+    await render(<Studio />)
+    const click = (selector: string) => act(async () => container.querySelector<HTMLInputElement>(selector)!.click())
+    await click('.playlist-link')
+    await click('#workspace-panel-cues input[type=checkbox]')
+    await click('button[aria-label="Go live"]')
+    const first = await bridge.getStage()
+    expect(first.cue?.id).toBe('one')
+    await act(async () => { await vi.advanceTimersByTimeAsync(3500) })
+    loadThemes.mockResolvedValue({ backgrounds: [], defaultThemes: { text: 'forest', scripture: 'violet' } })
+    await act(async () => refresh())
+    expect(await bridge.getStage()).toMatchObject({ revision: first.revision, cue: { theme: 'forest' } })
+    await act(async () => { await vi.advanceTimersByTimeAsync(3500) })
+    expect(await bridge.getStage()).toMatchObject({ revision: first.revision + 1, cue: { id: 'two', theme: 'forest' } })
+  } finally {
+    vi.useRealTimers()
+    await act(async () => { await bridge.present(null) })
+  }
+})

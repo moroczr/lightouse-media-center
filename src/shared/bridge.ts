@@ -307,6 +307,15 @@ export function present(cue: AudienceCue | null, expectedRevision?: number, work
   return Promise.resolve(next)
 }
 
+export async function updateLiveTheme(revision: number, theme: Theme, workspaceId?: number) {
+  if (desktop) return invoke<Stage>('update_live_theme', { revision, theme, workspaceId })
+  const cue = browserStage.cue
+  if (browserStage.revision !== revision || (cue?.kind !== 'text' && cue?.kind !== 'scripture')) return browserStage
+  const next = { ...browserStage, cue: { ...cue, theme } }
+  publishBrowserStage(next)
+  return next
+}
+
 export async function setBlackout(blackout: boolean) {
   if (desktop) return invoke<Stage>('set_blackout', { blackout })
   const next = { ...browserStage, blackout }

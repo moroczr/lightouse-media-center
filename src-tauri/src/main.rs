@@ -189,6 +189,7 @@ fn main() {
             presentation::record_kiosk_cue,
             presentation::present,
             presentation::set_blackout,
+            presentation::update_live_theme,
             presentation::control_playback,
             presentation::report_image_error,
             presentation::report_playback,

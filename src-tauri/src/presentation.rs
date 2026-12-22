@@ -548,6 +548,36 @@ pub fn present(
 }
 
 #[tauri::command]
+pub fn update_live_theme(
+    window: WebviewWindow,
+    app: AppHandle,
+    presentation: State<'_, Presentation>,
+    library: State<'_, Library>,
+    revision: u64,
+    theme: String,
+    workspace_id: i64,
+) -> CommandResult<Stage> {
+    studio_only(&window)?;
+    if library.selected_workspace()? != Some(workspace_id) {
+        return Ok(presentation.stage()?.clone());
+    }
+    presentation.update(&app, |stage| {
+        if stage.revision != revision {
+            return Ok(false);
+        }
+        let current = match stage.cue.as_mut().map(|cue| &mut cue.content) {
+            Some(Content::Text { theme, .. } | Content::Scripture { theme, .. }) => theme,
+            _ => return Ok(false),
+        };
+        if *current == theme {
+            return Ok(false);
+        }
+        *current = theme;
+        Ok(true)
+    })
+}
+
+#[tauri::command]
 pub fn set_blackout(
     window: WebviewWindow,
     app: AppHandle,
